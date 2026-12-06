@@ -18,6 +18,15 @@ use crate::protocol::small_signed::SmallSignedFactors;
 
 type Product = <E as Unreduced>::Product;
 
+/// Independently reconstructed native Falcon-1024 target rows.
+/// The caller must supply the exact public statement's hash-to-point source;
+/// this is not a proof-supplied target, cache of acceptance, or new wire mode.
+pub trait Native1024TargetRows: Sync + core::fmt::Debug {
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool { self.len()==0 }
+    fn row(&self, record: usize) -> [i16;1024];
+}
+
 /// Public Falcon targets in expanded or verifier-source form.
 #[derive(Debug)]
 pub enum PublicTargets<'a, C = i64> {
@@ -27,6 +36,7 @@ pub enum PublicTargets<'a, C = i64> {
     /// Live `HashToPoint` source tuples, the wire verifier's form: each target
     /// row is sampled and contracted once, and padded rows are implicit zero.
     SourceBound(PrehashedHashToPointBatch<'a>),
+    Native1024Rows(&'a dyn Native1024TargetRows),
 }
 
 impl<C> Copy for PublicTargets<'_, C> {}
@@ -58,6 +68,12 @@ where
                     .any(|&value| value.into() != 0)
                 {
                     return Err(crate::StatementMismatch::NonZeroPadding);
+                }
+                Ok(())
+            }
+            Self::Native1024Rows(inputs) => {
+                if degree!=1024 || inputs.len()!=live_rows {
+                    return Err(crate::StatementMismatch::PublicInputShape);
                 }
                 Ok(())
             }
@@ -95,6 +111,11 @@ where
     match targets {
         PublicTargets::Expanded(table) => {
             expanded_evaluation(table, degree.degree(), live_rows, records, point)
+        }
+        PublicTargets::Native1024Rows(inputs) => {
+            assert_eq!(degree.degree(),1024);
+            assert_eq!(inputs.len(),live_rows);
+            native1024_evaluation(inputs,records,point)
         }
         PublicTargets::SourceBound(inputs) => match degree {
             FalconDegree::Falcon512 => {
@@ -226,4 +247,63 @@ fn source_evaluation_of<P: FalconParams, const N: usize>(
     #[cfg(not(feature = "parallel"))]
     let accumulator = evaluate_chunk(inputs, 0);
     E::reduce_product(accumulator)
+}
+
+// Factor the coefficient and owner axes. Only one 1024-coefficient
+// target row per active worker is materialized, and its dot product
+// uses the existing signed-small SIMD path. No padded target tensor.
+fn native1024_evaluation(inputs:&dyn Native1024TargetRows,records:usize,point:&[E])->E{
+    let (coefficient_point,row_point)=point.split_at(10);
+    let weights=eq_table(coefficient_point);
+    let row_weights=eq_table(row_point);
+    assert_eq!(row_weights.len(),records);
+    let weights=SmallSignedFactors::<1024>::new(&weights);
+    let evaluate=|record:usize|{
+        let row=inputs.row(record);
+        row_weights[record].mul_unreduced(weights.dot_i16(&row))
+    };
+    #[cfg(feature="parallel")]
+    let sum=(0..inputs.len()).into_par_iter().map(evaluate).reduce(Product::zero,|a,b|a+b);
+    #[cfg(not(feature="parallel"))]
+    let sum=(0..inputs.len()).map(evaluate).fold(Product::zero(),|a,b|a+b);
+    E::reduce_product(sum)
+}
+
+#[cfg(test)]
+#[test]
+fn fap01b_native_target_rows_match_expanded(){
+    use crate::substrate::BaseField as F;
+    use jolt_field::{One,Ring};
+    #[derive(Debug)]
+    struct Rows(usize);
+    impl Native1024TargetRows for Rows {
+        fn len(&self)->usize{self.0}
+        fn row(&self,i:usize)->[i16;1024]{
+            assert!(i<self.0);
+            std::array::from_fn(|j|((i*4099+j*7919+71)%12289)as i16-6144)
+        }
+    }
+    for live in [1usize,4,32,65,256]{
+        let records=live.next_power_of_two().max(4);
+        let source=Rows(live);
+        let mut dense=vec![0i16;records*1024];
+        for (i,row) in dense.chunks_exact_mut(1024).take(live).enumerate(){
+            row.copy_from_slice(&source.row(i));
+        }
+        let n=10+records.trailing_zeros()as usize;
+        for p in [
+            vec![E::zero();n],
+            vec![E::one();n],
+            (0..n).map(|i|E::new(F::from_u64((i*37+19)as u64),F::from_u64((i*23+7)as u64))).collect()
+        ]{
+            let rows=PublicTargets::<i16>::Native1024Rows(&source);
+            assert!(rows.validate_shape_of(1024,live,records).is_ok());
+            assert!(rows.validate_shape_of(512,live,records).is_err());
+            assert!(rows.validate_shape_of(1024,live-1,records).is_err());
+            assert_eq!(
+                target_evaluation(FalconDegree::Falcon1024,records,live,rows,&p),
+                target_evaluation(FalconDegree::Falcon1024,records,live,PublicTargets::Expanded(&dense),&p)
+            );
+        }
+    }
 }
