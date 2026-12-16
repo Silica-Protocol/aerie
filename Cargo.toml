@@ -57,36 +57,36 @@ aerie-simd = { path = "crates/aerie-simd" }
 aerie-falcon-native = { path = "crates/aerie-falcon-native", default-features = false }
 aerie-profiling = { path = "crates/aerie-profiling" }
 
-# Pin upstream Akita and its exact jolt-field revision together.
+# Pin the Silica Akita backport of upstream #236 and its exact jolt-field revision together.
 # Advance them deliberately; a local checkout can still override them
 # through a `[patch]` table in the untracked .cargo/config.toml.
-akita-algebra = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-challenges = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
+akita-algebra = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-challenges = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
 # `dev-protocol` selects Akita's dev protocol for every Akita crate in the
 # build (Cargo unifies the feature through `akita-params`). The terminal
 # response then omits the last live block of `e` and of `t`; the verifier
 # recomputes each and checks it against a 32-byte digest. The planner prices
 # proofs for that wire format, so the catalogs under
 # `crates/aerie-pcs-config/src/schedules/` are generated with it on.
-akita-config = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640", default-features = false, features = [
+akita-config = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035", default-features = false, features = [
   "dev-protocol",
 ] }
-akita-error = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
+akita-error = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
 jolt-field = { git = "https://github.com/a16z/jolt", rev = "c7c2d08d5bb0c7c80501f29f723e595af7fcff3c", default-features = false, features = [
   "solinas",
 ] }
 jolt-poly = { git = "https://github.com/a16z/jolt", rev = "c7c2d08d5bb0c7c80501f29f723e595af7fcff3c", default-features = false }
-akita-params = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-pcs = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640", default-features = false }
-akita-planner = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-schedules = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-serialization = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-sumcheck = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-transcript = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640", default-features = false, features = [
+akita-params = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-pcs = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035", default-features = false }
+akita-planner = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-schedules = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-serialization = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-sumcheck = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-transcript = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035", default-features = false, features = [
   "transcript-blake2b",
 ] }
-akita-types = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640" }
-akita-verifier = { git = "https://github.com/LayerZero-Labs/akita.git", rev = "e023b6a46143f7b23199ccecb2684192baf7b640", default-features = false, features = [
+akita-types = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035" }
+akita-verifier = { git = "https://github.com/Silica-Protocol/akita.git", rev = "fb79fd74a20de3991a9ea0936e92a2c94bb91035", default-features = false, features = [
   "transcript-blake2b",
 ] }
 # The Spongefish revision Akita pins. Aerie uses its native Spongefish API
