@@ -1,8 +1,8 @@
 //! Producer setup, matrix sharing, and cache warming.
 
-use aerie_falcon_witness::prepare_direct_witness_convolution;
 #[cfg(test)]
 use crate::substrate::Width14Config;
+use aerie_falcon_witness::prepare_direct_witness_convolution;
 #[cfg(test)]
 use akita_config::SetupRequirements;
 #[cfg(test)]

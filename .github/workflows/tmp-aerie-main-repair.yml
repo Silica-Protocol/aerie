@@ -6,10 +6,70 @@ permissions:
   contents: read
 concurrency:
   group: aerie-main-repair
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
-  repair:
+  prepare:
     if: github.repository == 'Silica-Protocol/aerie' && github.ref == 'refs/heads/fix/main-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.generate.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
+        with:
+          cache: false
+          components: rustfmt
+      - name: Format and refresh only affected lockfiles
+        id: generate
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aerie-repair-evidence"
+          cargo fmt --all
+          python3 - <<'PY'
+          import pathlib, subprocess, tomllib
+          manifests = [pathlib.Path("Cargo.toml"), pathlib.Path("crates/aerie-falcon/fuzz/Cargo.toml"), pathlib.Path("crates/aerie-falcon-native/fuzz/Cargo.toml")]
+          desired = [("serde_json", "1.0.157"), ("serde", "1.0.228"), ("pin-project-lite", "0.2.19"), ("ctutils", "0.4.9")]
+          for manifest in manifests:
+              lock = manifest.with_name("Cargo.lock")
+              def versions(name):
+                  return [p["version"] for p in tomllib.loads(lock.read_text())["package"] if p["name"] == name]
+              # The Falcon fuzz graph still references the previous Akita source.
+              if manifest.parent != pathlib.Path("."):
+                  subprocess.run(["cargo", "metadata", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
+              for package, version in desired:
+                  current = versions(package)
+                  if current and current != [version]:
+                      if len(current) != 1:
+                          raise RuntimeError(f"ambiguous {package}: {current}")
+                      subprocess.run(["cargo", "update", "--manifest-path", str(manifest), "-p", package, "--precise", version], check=True)
+              for package, version in desired + [("serde_core", "1.0.228"), ("serde_derive", "1.0.228")]:
+                  current = versions(package)
+                  if current and current != [version]:
+                      raise RuntimeError(f"{manifest}: {package} resolves to {current}, expected {version}")
+              subprocess.run(["cargo", "metadata", "--locked", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
+          PY
+          cargo fmt --all --check
+          git diff --check
+          git diff --no-ext-diff --no-color > "$RUNNER_TEMP/aerie-repair-evidence/generated.patch"
+          echo 'AERIE_GENERATED_PATCH_BEGIN'
+          cat "$RUNNER_TEMP/aerie-repair-evidence/generated.patch"
+          echo 'AERIE_GENERATED_PATCH_END'
+          sha256sum "$RUNNER_TEMP/aerie-repair-evidence/generated.patch"
+          if git diff --quiet; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: aerie-main-repair-generated-patch
+          path: ${{ runner.temp }}/aerie-repair-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  repair:
+    needs: prepare
+    if: github.repository == 'Silica-Protocol/aerie' && github.ref == 'refs/heads/fix/main-qualification' && needs.prepare.outputs.changed == 'false'
     runs-on: [self-hosted, Linux]
     timeout-minutes: 90
     env:
@@ -39,41 +99,6 @@ jobs:
           mkdir -p "$scratch/evidence"
           df -h "$scratch"
           df -i "$scratch"
-      - name: Format and refresh only affected lockfiles
-        shell: bash
-        run: |
-          set -euo pipefail
-          cargo fmt --all
-          python3 - <<'PY'
-          import pathlib, subprocess, tomllib
-          manifests = [pathlib.Path("Cargo.toml"), pathlib.Path("crates/aerie-falcon/fuzz/Cargo.toml"), pathlib.Path("crates/aerie-falcon-native/fuzz/Cargo.toml")]
-          desired = [("serde_json", "1.0.157"), ("serde", "1.0.228"), ("pin-project-lite", "0.2.19"), ("ctutils", "0.4.9")]
-          for manifest in manifests:
-              lock = manifest.with_name("Cargo.lock")
-              def versions(name):
-                  return [p["version"] for p in tomllib.loads(lock.read_text())["package"] if p["name"] == name]
-              # The Falcon fuzz graph still references the previous Akita source.
-              if manifest.parent != pathlib.Path("."):
-                  subprocess.run(["cargo", "metadata", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
-              for package, version in desired:
-                  current = versions(package)
-                  if current and current != [version]:
-                      if len(current) != 1:
-                          raise RuntimeError(f"ambiguous {package}: {current}")
-                      subprocess.run(["cargo", "update", "--manifest-path", str(manifest), "-p", package, "--precise", version], check=True)
-              for package, version in desired + [("serde_core", "1.0.228"), ("serde_derive", "1.0.228")]:
-                  current = versions(package)
-                  if current and current != [version]:
-                      raise RuntimeError(f"{manifest}: {package} resolves to {current}, expected {version}")
-              subprocess.run(["cargo", "metadata", "--locked", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
-          PY
-          cargo fmt --all --check
-          git diff --check
-          git diff --no-ext-diff --no-color > "$SCRATCH/evidence/generated.patch"
-          echo 'AERIE_GENERATED_PATCH_BEGIN'
-          cat "$SCRATCH/evidence/generated.patch"
-          echo 'AERIE_GENERATED_PATCH_END'
-          sha256sum "$SCRATCH/evidence/generated.patch"
       - name: Require scratch capacity before Rust builds
         shell: bash
         run: |
@@ -95,13 +120,6 @@ jobs:
           cargo clippy --locked -p aerie-falcon-witness -p aerie-prover --all-targets --no-default-features -- -D warnings
       - name: Catalog coverage, pinned metadata and ledger
         run: cargo test --locked -p aerie-pcs-config --no-default-features --test schedule_catalog_regen
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: always() && env.SCRATCH != ''
-        with:
-          name: aerie-main-repair-generated-patch
-          path: ${{ env.SCRATCH }}/evidence/
-          if-no-files-found: warn
-          retention-days: 7
       - name: Remove only isolated build and evidence
         if: always()
         shell: bash

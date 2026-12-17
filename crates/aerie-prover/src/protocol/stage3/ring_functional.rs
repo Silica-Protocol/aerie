@@ -4,8 +4,11 @@ use crate::error::AggregationError;
 use jolt_field::Unreduced;
 
 use crate::protocol::{
-    algebra::eq_table, ring::{RingTable,functional_kernel_table_compact_with_round}, source_tables::SourceTables,
-    stage::evaluate_compressed, FalconDegree, FalconWitness,
+    algebra::eq_table,
+    ring::{functional_kernel_table_compact_with_round, RingTable},
+    source_tables::SourceTables,
+    stage::evaluate_compressed,
+    FalconDegree, FalconWitness,
 };
 use crate::substrate::OpeningField as E;
 

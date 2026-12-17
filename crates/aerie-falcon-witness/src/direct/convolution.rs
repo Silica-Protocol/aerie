@@ -260,9 +260,12 @@ macro_rules! exact_convolution_impl {
                 assert_eq!(product_mod_q.len(), $degree);
                 if let Some(output) = sparse_negacyclic_i16(a, b, $degree) {
                     if let Some(index) =
-                        output.iter().zip(product_mod_q).position(|(&value, &residue)| {
-                            value.rem_euclid(CRT_P1) != i64::from(residue).rem_euclid(CRT_P1)
-                        })
+                        output
+                            .iter()
+                            .zip(product_mod_q)
+                            .position(|(&value, &residue)| {
+                                value.rem_euclid(CRT_P1) != i64::from(residue).rem_euclid(CRT_P1)
+                            })
                     {
                         return Err(index);
                     }

@@ -145,25 +145,27 @@ impl CompactDirectBatch {
     /// must be individually verified by the caller for its exact statement.
     /// Independently validate the whole compact integer relation before return.
     /// Never use this constructor as a signature or authority verifier.
-    pub fn try_from_native_components<P:DirectParams,E>(
-        rows:usize,
-        mut components:impl FnMut(usize)->Result<[P::Array<i16>;4],E>,
-        map_error:impl Fn(DirectError)->E,
-    )->Result<Self,E>{
-        if rows==0{return Err(map_error(DirectError::InvalidLength))}
-        let mut batch=Self::allocate_of::<P>(rows);
-        let d=P::DEGREE;
-        for i in 0..rows{
-            let [h,t,s1,s2]=components(i)?;
-            let (h,t,s1,s2)=(h.as_ref(),t.as_ref(),s1.as_ref(),s2.as_ref());
-            let (aux,_)=native_auxiliaries::<P>(h,t,s1,s2).map_err(&map_error)?;
-            let r=i*d..(i+1)*d;
+    pub fn try_from_native_components<P: DirectParams, E>(
+        rows: usize,
+        mut components: impl FnMut(usize) -> Result<[P::Array<i16>; 4], E>,
+        map_error: impl Fn(DirectError) -> E,
+    ) -> Result<Self, E> {
+        if rows == 0 {
+            return Err(map_error(DirectError::InvalidLength));
+        }
+        let mut batch = Self::allocate_of::<P>(rows);
+        let d = P::DEGREE;
+        for i in 0..rows {
+            let [h, t, s1, s2] = components(i)?;
+            let (h, t, s1, s2) = (h.as_ref(), t.as_ref(), s1.as_ref(), s2.as_ref());
+            let (aux, _) = native_auxiliaries::<P>(h, t, s1, s2).map_err(&map_error)?;
+            let r = i * d..(i + 1) * d;
             batch.h[r.clone()].copy_from_slice(h);
             batch.t[r.clone()].copy_from_slice(t);
             batch.s1[r.clone()].copy_from_slice(s1);
             batch.s2[r.clone()].copy_from_slice(s2);
             batch.v[r].copy_from_slice(&aux.v);
-            batch.slack[i*4..i*4+4].copy_from_slice(&aux.slack);
+            batch.slack[i * 4..i * 4 + 4].copy_from_slice(&aux.slack);
         }
         // Preserve the original independent exact convolution and padding,
         // ranges, norm, budget checks. Do not treat a supplied tail residue
@@ -175,49 +177,62 @@ impl CompactDirectBatch {
     /// Fill disjoint live slices of the final compact witness directly.
     /// All workers are joined before a successful batch can be returned;
     /// zero padding and independent exact semantics validation are unchanged.
-    pub fn try_from_native_components_parallel<P:DirectParams,E:Send>(
-        rows:usize,
-        workers:usize,
-        components:impl Fn(usize)->Result<[P::Array<i16>;4],E>+Sync,
-        map_error:impl Fn(DirectError)->E+Sync,
-        worker_error:impl Fn()->E,
-    )->Result<Self,E>{
-        if rows==0{return Err(map_error(DirectError::InvalidLength))}
-        let workers=workers.clamp(1,8).min((rows/32).max(1));
-        if workers==1{
-            return Self::try_from_native_components::<P,E>(rows,components,map_error);
+    pub fn try_from_native_components_parallel<P: DirectParams, E: Send>(
+        rows: usize,
+        workers: usize,
+        components: impl Fn(usize) -> Result<[P::Array<i16>; 4], E> + Sync,
+        map_error: impl Fn(DirectError) -> E + Sync,
+        worker_error: impl Fn() -> E,
+    ) -> Result<Self, E> {
+        if rows == 0 {
+            return Err(map_error(DirectError::InvalidLength));
         }
-        let mut batch=Self::allocate_of::<P>(rows);
-        let d=P::DEGREE;
-        let chunk_rows=rows.div_ceil(workers);
-        let cells=chunk_rows*d;
-        std::thread::scope(|scope|{
-            let mut handles=Vec::with_capacity(workers);
-            let mut failure=None;
-            let components=&components;
-            let map_error=&map_error;
-            for (chunk,(((((h,t),s1),s2),v),slack)) in batch.h[..rows*d].chunks_mut(cells)
-                .zip(batch.t[..rows*d].chunks_mut(cells))
-                .zip(batch.s1[..rows*d].chunks_mut(cells))
-                .zip(batch.s2[..rows*d].chunks_mut(cells))
-                .zip(batch.v[..rows*d].chunks_mut(cells))
-                .zip(batch.slack[..rows*4].chunks_mut(chunk_rows*4)).enumerate()
+        let workers = workers.clamp(1, 8).min((rows / 32).max(1));
+        if workers == 1 {
+            return Self::try_from_native_components::<P, E>(rows, components, map_error);
+        }
+        let mut batch = Self::allocate_of::<P>(rows);
+        let d = P::DEGREE;
+        let chunk_rows = rows.div_ceil(workers);
+        let cells = chunk_rows * d;
+        std::thread::scope(|scope| {
+            let mut handles = Vec::with_capacity(workers);
+            let mut failure = None;
+            let components = &components;
+            let map_error = &map_error;
+            for (chunk, (((((h, t), s1), s2), v), slack)) in batch.h[..rows * d]
+                .chunks_mut(cells)
+                .zip(batch.t[..rows * d].chunks_mut(cells))
+                .zip(batch.s1[..rows * d].chunks_mut(cells))
+                .zip(batch.s2[..rows * d].chunks_mut(cells))
+                .zip(batch.v[..rows * d].chunks_mut(cells))
+                .zip(batch.slack[..rows * 4].chunks_mut(chunk_rows * 4))
+                .enumerate()
             {
-                let spawned=std::thread::Builder::new().stack_size(4*1024*1024).spawn_scoped(scope,move||{
-                    for local in 0..h.len()/d{
-                        let [source_h,source_t,source_s1,source_s2]=components(chunk*chunk_rows+local)?;
-                        let (a,b,c,e)=(source_h.as_ref(),source_t.as_ref(),source_s1.as_ref(),source_s2.as_ref());
-                        let (aux,_)=native_auxiliaries::<P>(a,b,c,e).map_err(map_error)?;
-                        let r=local*d..(local+1)*d;
-                        h[r.clone()].copy_from_slice(a);
-                        t[r.clone()].copy_from_slice(b);
-                        s1[r.clone()].copy_from_slice(c);
-                        s2[r.clone()].copy_from_slice(e);
-                        v[r].copy_from_slice(&aux.v);
-                        slack[local*4..local*4+4].copy_from_slice(&aux.slack);
-                    }
-                    Ok::<(),E>(())
-                });
+                let spawned = std::thread::Builder::new()
+                    .stack_size(4 * 1024 * 1024)
+                    .spawn_scoped(scope, move || {
+                        for local in 0..h.len() / d {
+                            let [source_h, source_t, source_s1, source_s2] =
+                                components(chunk * chunk_rows + local)?;
+                            let (a, b, c, e) = (
+                                source_h.as_ref(),
+                                source_t.as_ref(),
+                                source_s1.as_ref(),
+                                source_s2.as_ref(),
+                            );
+                            let (aux, _) =
+                                native_auxiliaries::<P>(a, b, c, e).map_err(map_error)?;
+                            let r = local * d..(local + 1) * d;
+                            h[r.clone()].copy_from_slice(a);
+                            t[r.clone()].copy_from_slice(b);
+                            s1[r.clone()].copy_from_slice(c);
+                            s2[r.clone()].copy_from_slice(e);
+                            v[r].copy_from_slice(&aux.v);
+                            slack[local * 4..local * 4 + 4].copy_from_slice(&aux.slack);
+                        }
+                        Ok::<(), E>(())
+                    });
                 if let Ok(handle) = spawned {
                     handles.push(handle);
                 } else {
@@ -225,14 +240,24 @@ impl CompactDirectBatch {
                     break;
                 }
             }
-            for handle in handles{
-                match handle.join(){
-                    Ok(Ok(()))=>{},
-                    Ok(Err(e))=>{if failure.is_none(){failure=Some(e);}},
-                    Err(_)=>{if failure.is_none(){failure=Some(worker_error());}},
+            for handle in handles {
+                match handle.join() {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => {
+                        if failure.is_none() {
+                            failure = Some(e);
+                        }
+                    }
+                    Err(_) => {
+                        if failure.is_none() {
+                            failure = Some(worker_error());
+                        }
+                    }
                 }
             }
-            if let Some(e)=failure{return Err(e)}
+            if let Some(e) = failure {
+                return Err(e);
+            }
             Ok(())
         })?;
         batch.validate_semantics().map_err(&map_error)?;
@@ -290,11 +315,19 @@ impl CompactDirectAuxiliaries {
             value.s2().as_ref(),
             product_mod_q.as_ref(),
         );
-        Self::derive_from_product::<P>(value.t_centered().as_ref(),value.s1().as_ref(),value.s2().as_ref(),norm,&product)
+        Self::derive_from_product::<P>(
+            value.t_centered().as_ref(),
+            value.s1().as_ref(),
+            value.s2().as_ref(),
+            norm,
+            &product,
+        )
     }
 
     fn derive_from_product<P: DirectParams>(
-        t:&[i16],s1:&[i16],s2:&[i16],
+        t: &[i16],
+        s1: &[i16],
+        s2: &[i16],
         norm: u64,
         product: &[i64],
     ) -> Result<Self, DirectError> {
@@ -303,9 +336,7 @@ impl CompactDirectAuxiliaries {
         for index in 0..degree {
             let numerator = product[index]
                 .checked_add(i64::from(s1[index]))
-                .and_then(|coefficient| {
-                    coefficient.checked_sub(i64::from(t[index]))
-                })
+                .and_then(|coefficient| coefficient.checked_sub(i64::from(t[index])))
                 .ok_or(DirectError::IntegerOverflow)?;
             if numerator % FALCON_Q != 0 {
                 return Err(DirectError::NonIntegralLift(index));
@@ -319,12 +350,7 @@ impl CompactDirectAuxiliaries {
         for (destination, source) in slack.iter_mut().zip(slack_u64) {
             *destination = i16::try_from(source).map_err(|_| DirectError::IntegerOverflow)?;
         }
-        super::validation::validate_row_semantics::<P>(
-            t,s1,s2,
-            &wide_v,
-            slack,
-            product,
-        )?;
+        super::validation::validate_row_semantics::<P>(t, s1, s2, &wide_v, slack, product)?;
         let v = wide_v
             .into_iter()
             .map(|source| i32::try_from(source).map_err(|_| DirectError::IntegerOverflow))
@@ -336,33 +362,55 @@ impl CompactDirectAuxiliaries {
 // Sufficient exact bound for every ordinary convolution coefficient,
 // including the original validation-only high half w. If it cannot be
 // established, execute the unchanged wide constructor's auxiliaries.
-fn native_auxiliaries<P:DirectParams>(
-    h:&[i16],t:&[i16],s1:&[i16],s2:&[i16],
-)->Result<(CompactDirectAuxiliaries,bool),DirectError>{
-    let d=P::DEGREE;
-    if [h.len(),t.len(),s1.len(),s2.len()]!=[d;4]{
-        return Err(DirectError::InvalidLength)
+fn native_auxiliaries<P: DirectParams>(
+    h: &[i16],
+    t: &[i16],
+    s1: &[i16],
+    s2: &[i16],
+) -> Result<(CompactDirectAuxiliaries, bool), DirectError> {
+    let d = P::DEGREE;
+    if [h.len(), t.len(), s1.len(), s2.len()] != [d; 4] {
+        return Err(DirectError::InvalidLength);
     }
-    let norm=super::squared_norm(s1,s2)?;
-    if norm>P::BETA_SQUARED{return Err(DirectError::NormExceeded(norm))}
-    let h_norm:u128=h.iter().map(|&x|u128::from(x.unsigned_abs()).pow(2)).sum();
-    let s_norm:u128=s2.iter().map(|&x|u128::from(x.unsigned_abs()).pow(2)).sum();
-    let cap=(P::W_WITNESS_BOUND-1) as u128;
+    let norm = super::squared_norm(s1, s2)?;
+    if norm > P::BETA_SQUARED {
+        return Err(DirectError::NormExceeded(norm));
+    }
+    let h_norm: u128 = h.iter().map(|&x| u128::from(x.unsigned_abs()).pow(2)).sum();
+    let s_norm: u128 = s2
+        .iter()
+        .map(|&x| u128::from(x.unsigned_abs()).pow(2))
+        .sum();
+    let cap = (P::W_WITNESS_BOUND - 1) as u128;
     // Cauchy-Schwarz: every partial ordinary convolution is a dot
     // product of sub-vectors, so its squared magnitude <= h_norm*s_norm.
-    if h_norm*s_norm>cap*cap{
-        let aux=super::DirectAuxiliaries::derive::<P>(h,t,s1,s2,Some(norm))?;
-        let v=aux.v.into_iter().map(|x|i32::try_from(x).map_err(|_|DirectError::IntegerOverflow)).collect::<Result<Vec<_>,_>>()?;
-        return Ok((CompactDirectAuxiliaries{v,slack:aux.slack},false))
+    if h_norm * s_norm > cap * cap {
+        let aux = super::DirectAuxiliaries::derive::<P>(h, t, s1, s2, Some(norm))?;
+        let v = aux
+            .v
+            .into_iter()
+            .map(|x| i32::try_from(x).map_err(|_| DirectError::IntegerOverflow))
+            .collect::<Result<Vec<_>, _>>()?;
+        return Ok((
+            CompactDirectAuxiliaries {
+                v,
+                slack: aux.slack,
+            },
+            false,
+        ));
     }
     // The verified Falcon equation provides the q-residue of h*s2.
     // Existing one-wide-prime NTT + q CRT reconstructs the integer lift.
-    let residue:Vec<i16>=t.iter().zip(s1).map(|(&t,&s1)|
-        (i64::from(t)-i64::from(s1)).rem_euclid(FALCON_Q) as i16).collect();
-    let product = super::convolution::try_convolution_negacyclic_i16_from_mod_q::<P>(h, s2, &residue)
-        .map_err(DirectError::NonIntegralLift)?;
-    let aux=CompactDirectAuxiliaries::derive_from_product::<P>(t,s1,s2,norm,&product)?;
-    Ok((aux,true))
+    let residue: Vec<i16> = t
+        .iter()
+        .zip(s1)
+        .map(|(&t, &s1)| (i64::from(t) - i64::from(s1)).rem_euclid(FALCON_Q) as i16)
+        .collect();
+    let product =
+        super::convolution::try_convolution_negacyclic_i16_from_mod_q::<P>(h, s2, &residue)
+            .map_err(DirectError::NonIntegralLift)?;
+    let aux = CompactDirectAuxiliaries::derive_from_product::<P>(t, s1, s2, norm, &product)?;
+    Ok((aux, true))
 }
 
 #[cfg(test)]
@@ -377,51 +425,95 @@ mod tests {
     use crate::{AggregationStatement, AggregationWitness, DirectRow};
 
     #[test]
-    fn fap06f_native_compact_matches_wide(){
-        fn check<P:DirectParams>(){
+    fn fap06f_native_compact_matches_wide() {
+        fn check<P: DirectParams>() {
             use aerie_falcon_native::params::FixedArray;
-            let d=P::DEGREE;
-            let h:Vec<i16>=(0..d).map(|i|i16::try_from((i*7919+71)%12289).unwrap()-6144).collect();
-            let s2:Vec<i16>=(0..d).map(|i|i16::try_from((i*37+19)%17).unwrap()-8).collect();
-            let s1=vec![0i16;d];
-            let product=super::super::convolution_negacyclic_i16::<P>(&h,&s2);
-            let t:Vec<i16>=product.iter().map(|&x|{
-                let r=x.rem_euclid(FALCON_Q);
-                (if r>FALCON_Q/2{r-FALCON_Q}else{r}) as i16
-            }).collect();
-            let h=<P::Array<i16> as FixedArray<i16>>::from_slice(&h).unwrap();
-            let t=<P::Array<i16> as FixedArray<i16>>::from_slice(&t).unwrap();
-            let s1=<P::Array<i16> as FixedArray<i16>>::from_slice(&s1).unwrap();
-            let s2=<P::Array<i16> as FixedArray<i16>>::from_slice(&s2).unwrap();
-            let row=DirectRow::<P>::new(h,t,s1,s2).unwrap();
-            let expected=CompactDirectBatch::from_rows(&[row.clone(),row.clone(),row]);
-            let candidate=CompactDirectBatch::try_from_native_components::<P,DirectError>(
-                3, |_|Ok([h,t,s1,s2]),|e|e).unwrap();
-            assert_eq!(candidate,expected);
-            let serial=CompactDirectBatch::try_from_native_components::<P,DirectError>(
-                65, |_|Ok([h,t,s1,s2]),|e|e).unwrap();
-            let parallel=CompactDirectBatch::try_from_native_components_parallel::<P,DirectError>(
-                65, 8, |_|Ok([h,t,s1,s2]),|e|e,||DirectError::InvalidLength).unwrap();
-            assert_eq!(parallel,serial);
-            for reject in [0,31,32,64]{
-                let result=CompactDirectBatch::try_from_native_components_parallel::<P,DirectError>(
-                    65,8,|i|if i==reject{Err(DirectError::InvalidLength)}else{Ok([h,t,s1,s2])},
-                    |e|e,||DirectError::InvalidLength);
+            let d = P::DEGREE;
+            let h: Vec<i16> = (0..d)
+                .map(|i| i16::try_from((i * 7919 + 71) % 12289).unwrap() - 6144)
+                .collect();
+            let s2: Vec<i16> = (0..d)
+                .map(|i| i16::try_from((i * 37 + 19) % 17).unwrap() - 8)
+                .collect();
+            let s1 = vec![0i16; d];
+            let product = super::super::convolution_negacyclic_i16::<P>(&h, &s2);
+            let t: Vec<i16> = product
+                .iter()
+                .map(|&x| {
+                    let r = x.rem_euclid(FALCON_Q);
+                    (if r > FALCON_Q / 2 { r - FALCON_Q } else { r }) as i16
+                })
+                .collect();
+            let h = <P::Array<i16> as FixedArray<i16>>::from_slice(&h).unwrap();
+            let t = <P::Array<i16> as FixedArray<i16>>::from_slice(&t).unwrap();
+            let s1 = <P::Array<i16> as FixedArray<i16>>::from_slice(&s1).unwrap();
+            let s2 = <P::Array<i16> as FixedArray<i16>>::from_slice(&s2).unwrap();
+            let row = DirectRow::<P>::new(h, t, s1, s2).unwrap();
+            let expected = CompactDirectBatch::from_rows(&[row.clone(), row.clone(), row]);
+            let candidate = CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                3,
+                |_| Ok([h, t, s1, s2]),
+                |e| e,
+            )
+            .unwrap();
+            assert_eq!(candidate, expected);
+            let serial = CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                65,
+                |_| Ok([h, t, s1, s2]),
+                |e| e,
+            )
+            .unwrap();
+            let parallel =
+                CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
+                    65,
+                    8,
+                    |_| Ok([h, t, s1, s2]),
+                    |e| e,
+                    || DirectError::InvalidLength,
+                )
+                .unwrap();
+            assert_eq!(parallel, serial);
+            for reject in [0, 31, 32, 64] {
+                let result =
+                    CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
+                        65,
+                        8,
+                        |i| {
+                            if i == reject {
+                                Err(DirectError::InvalidLength)
+                            } else {
+                                Ok([h, t, s1, s2])
+                            }
+                        },
+                        |e| e,
+                        || DirectError::InvalidLength,
+                    );
                 assert!(result.is_err());
             }
 
-            assert!(native_auxiliaries::<P>(h.as_ref(),t.as_ref(),s1.as_ref(),s2.as_ref()).unwrap().1);
-            let mut bad=t;
-            bad.as_mut()[0]+=1;
+            assert!(
+                native_auxiliaries::<P>(h.as_ref(), t.as_ref(), s1.as_ref(), s2.as_ref())
+                    .unwrap()
+                    .1
+            );
+            let mut bad = t;
+            bad.as_mut()[0] += 1;
             assert!(matches!(
                 CompactDirectBatch::try_from_native_components::<P, DirectError>(
-                    3, |_| Ok([h, bad, s1, s2]), |e| e),
+                    3,
+                    |_| Ok([h, bad, s1, s2]),
+                    |e| e
+                ),
                 Err(DirectError::NonIntegralLift(0))
             ));
             assert!(matches!(
                 CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
-                    65, 8, |i| Ok([h, if i == 64 { bad } else { t }, s1, s2]),
-                    |e| e, || DirectError::InvalidLength),
+                    65,
+                    8,
+                    |i| Ok([h, if i == 64 { bad } else { t }, s1, s2]),
+                    |e| e,
+                    || DirectError::InvalidLength
+                ),
                 Err(DirectError::NonIntegralLift(0))
             ));
             // A sparse product is exact without CRT; an inconsistent supplied
@@ -431,26 +523,34 @@ mod tests {
             bad_zero.as_mut()[0] = 1;
             assert!(matches!(
                 CompactDirectBatch::try_from_native_components::<P, DirectError>(
-                    1, |_| Ok([zero, bad_zero, s1, s2]), |e| e),
+                    1,
+                    |_| Ok([zero, bad_zero, s1, s2]),
+                    |e| e
+                ),
                 Err(DirectError::NonIntegralLift(0))
             ));
         }
-        check::<Falcon512>();check::<Falcon1024>();
+        check::<Falcon512>();
+        check::<Falcon1024>();
         // Large public coefficients and cancelling alternating s2 make
         // the sufficient bound inconclusive, though the actual w fits.
-        let h=[32767i16;1024];
-        let s2=std::array::from_fn(|i|if i%2==0{120i16}else{-120i16});
-        let s1=[0i16;1024];
-        let product=super::super::convolution_negacyclic_i16::<Falcon1024>(&h,&s2);
-        let t=std::array::from_fn(|i|{
-            let r=product[i].rem_euclid(FALCON_Q);
-            (if r>FALCON_Q/2{r-FALCON_Q}else{r}) as i16
+        let h = [32767i16; 1024];
+        let s2 = std::array::from_fn(|i| if i % 2 == 0 { 120i16 } else { -120i16 });
+        let s1 = [0i16; 1024];
+        let product = super::super::convolution_negacyclic_i16::<Falcon1024>(&h, &s2);
+        let t = std::array::from_fn(|i| {
+            let r = product[i].rem_euclid(FALCON_Q);
+            (if r > FALCON_Q / 2 { r - FALCON_Q } else { r }) as i16
         });
-        let (aux,reused)=native_auxiliaries::<Falcon1024>(&h,&t,&s1,&s2).unwrap();
+        let (aux, reused) = native_auxiliaries::<Falcon1024>(&h, &t, &s1, &s2).unwrap();
         assert!(!reused);
-        let old=DirectRow::<Falcon1024>::new(h,t,s1,s2).unwrap();
-        assert!(aux.v.iter().zip(old.v.iter()).all(|(&a,&b)|i64::from(a)==b));
-        assert_eq!(aux.slack,old.slack);
+        let old = DirectRow::<Falcon1024>::new(h, t, s1, s2).unwrap();
+        assert!(aux
+            .v
+            .iter()
+            .zip(old.v.iter())
+            .all(|(&a, &b)| i64::from(a) == b));
+        assert_eq!(aux.slack, old.slack);
     }
 
     fn verify_aggregation<P: DirectParams>(

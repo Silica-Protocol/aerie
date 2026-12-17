@@ -16,13 +16,17 @@ pub(crate) struct RingTable {
     pub(crate) width: usize,
 }
 impl RingTable {
-    pub(crate) fn is_grouped(&self) -> bool { self.ids.is_some() }
+    pub(crate) fn is_grouped(&self) -> bool {
+        self.ids.is_some()
+    }
 
     pub(crate) fn at(&self, index: usize) -> E {
         debug_assert!(index < self.records * self.width);
         if let Some(ids) = &self.ids {
             let owner = index / self.width;
-            ids.get(owner).map_or(E::zero(), |&g| self.values[g*self.width + index%self.width])
+            ids.get(owner).map_or(E::zero(), |&g| {
+                self.values[g * self.width + index % self.width]
+            })
         } else {
             self.values[index]
         }
@@ -33,9 +37,9 @@ impl RingTable {
     pub(crate) fn fold_grouped(&mut self, challenge: E) {
         assert!(self.is_grouped() && self.width >= 2);
         let ctx = E::precompute(challenge);
-        let half = self.values.len()/2;
+        let half = self.values.len() / 2;
         for i in 0..half {
-            self.values[i] = E::fold_one(&ctx, self.values[2*i], self.values[2*i+1]);
+            self.values[i] = E::fold_one(&ctx, self.values[2 * i], self.values[2 * i + 1]);
         }
         self.values.truncate(half);
         self.width /= 2;
@@ -44,7 +48,7 @@ impl RingTable {
     #[cfg(any(test, feature = "internals"))]
     pub(crate) fn expand(self) -> Vec<E> {
         if self.is_grouped() {
-            (0..self.records*self.width).map(|i|self.at(i)).collect()
+            (0..self.records * self.width).map(|i| self.at(i)).collect()
         } else {
             self.values
         }
@@ -122,12 +126,24 @@ pub(super) fn functional_kernel_table_compact_with_round(
 
 #[cfg(any(test, feature = "internals"))]
 pub(super) fn functional_kernel_table_i16_with_round(
-    h: &[i16], records: usize, live_rows: usize, coefficient_point: &[E],
-    sigma: SignSource<'_>, magnitude: &[i16], row_scale: &[E],
-) -> (Vec<E>, [E;3]) {
+    h: &[i16],
+    records: usize,
+    live_rows: usize,
+    coefficient_point: &[E],
+    sigma: SignSource<'_>,
+    magnitude: &[i16],
+    row_scale: &[E],
+) -> (Vec<E>, [E; 3]) {
     let (table, round) = functional_kernel_table_compact_with_round(
-        h,records,live_rows,coefficient_point,sigma,magnitude,row_scale);
-    (table.expand(),round)
+        h,
+        records,
+        live_rows,
+        coefficient_point,
+        sigma,
+        magnitude,
+        row_scale,
+    );
+    (table.expand(), round)
 }
 
 #[cfg(test)]
@@ -315,26 +331,43 @@ mod tests {
 #[test]
 fn fap07d_compact_folds_match_expanded() {
     use jolt_field::Ring;
-    for width in [512usize,1024] {
-        let records=64;
-        let ids:Vec<usize>=(0..35).map(|i|i%3).collect();
-        let values:Vec<E>=(0..3*width).map(|i|E::from_i64(((i*7919+71)%12289) as i64-6144)).collect();
-        let mut dense:Vec<E>=(0..records*width).map(|i|
-            ids.get(i/width).map_or(E::zero(),|&g|values[g*width+i%width])).collect();
-        let mut table=RingTable{values,ids:Some(ids),records,width};
+    for width in [512usize, 1024] {
+        let records = 64;
+        let ids: Vec<usize> = (0..35).map(|i| i % 3).collect();
+        let values: Vec<E> = (0..3 * width)
+            .map(|i| E::from_i64(((i * 7919 + 71) % 12289) as i64 - 6144))
+            .collect();
+        let mut dense: Vec<E> = (0..records * width)
+            .map(|i| {
+                ids.get(i / width)
+                    .map_or(E::zero(), |&g| values[g * width + i % width])
+            })
+            .collect();
+        let mut table = RingTable {
+            values,
+            ids: Some(ids),
+            records,
+            width,
+        };
         for round in 0..=width.trailing_zeros() {
-            assert_eq!(table.values.len(),3*table.width);
-            for (i,&v) in dense.iter().enumerate(){assert_eq!(table.at(i),v);}
-            if table.width==1 {
-                for (i,&v) in dense.iter().enumerate(){
-                    let rho=E::from_u64((i*17+3) as u64);
-                    assert_eq!(rho*table.at(i),rho*v);
-                }
-                break
+            assert_eq!(table.values.len(), 3 * table.width);
+            for (i, &v) in dense.iter().enumerate() {
+                assert_eq!(table.at(i), v);
             }
-            let r=match round {0=>E::zero(),1=>E::from_u64(1),_=>E::from_u64(u64::from(round)*53+19)};
+            if table.width == 1 {
+                for (i, &v) in dense.iter().enumerate() {
+                    let rho = E::from_u64((i * 17 + 3) as u64);
+                    assert_eq!(rho * table.at(i), rho * v);
+                }
+                break;
+            }
+            let r = match round {
+                0 => E::zero(),
+                1 => E::from_u64(1),
+                _ => E::from_u64(u64::from(round) * 53 + 19),
+            };
             table.fold_grouped(r);
-            crate::protocol::kernels::fold_rows_in_place(&mut dense,1,r,"fap07d-test");
+            crate::protocol::kernels::fold_rows_in_place(&mut dense, 1, r, "fap07d-test");
         }
     }
 }

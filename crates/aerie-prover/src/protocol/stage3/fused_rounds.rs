@@ -488,12 +488,12 @@ impl<'a> Engine<'a> {
             let mut table = std::mem::take(&mut self.ring.weights);
             if table.is_grouped() {
                 table.fold_grouped(challenge);
-                self.compact_ring=Some(table);
+                self.compact_ring = Some(table);
             } else {
-                let mut weights=table.values;
-                fold_rows_in_place(&mut weights,1,challenge,"stage3_ring");
+                let mut weights = table.values;
+                fold_rows_in_place(&mut weights, 1, challenge, "stage3_ring");
                 weights.shrink_to_fit();
-                self.ring_lane=weights;
+                self.ring_lane = weights;
             }
             self.raw_plans = Some([
                 LiftedFoldPlan::new(self.raw_s1, challenge),
@@ -505,7 +505,7 @@ impl<'a> Engine<'a> {
             self.second_context = Some(context);
         }
         if round > 1 {
-            if let Some(table)=&mut self.compact_ring {
+            if let Some(table) = &mut self.compact_ring {
                 assert!(round <= self.coefficient_vars);
                 table.fold_grouped(challenge);
             }
@@ -554,8 +554,11 @@ impl<'a> Engine<'a> {
         let old_core = if round == 1 {
             output.core
         } else if high_active {
-            if self.compact_ring.is_some() { output.core }
-            else { std::mem::replace(&mut self.ring_lane,output.core) }
+            if self.compact_ring.is_some() {
+                output.core
+            } else {
+                std::mem::replace(&mut self.ring_lane, output.core)
+            }
         } else {
             let old_core = std::mem::replace(&mut self.core, output.core);
             if round == 3 {
@@ -906,7 +909,7 @@ impl<'s, 'a> RoundContext<'s, 'a> {
                             i64::from(signs[offset + i])
                         })
                     },
-                    if let Some(table)=&engine.compact_ring {
+                    if let Some(table) = &engine.compact_ring {
                         table.at(index)
                     } else if round == 1 {
                         engine.ring_lane[index]
@@ -919,34 +922,36 @@ impl<'s, 'a> RoundContext<'s, 'a> {
                 // hottest fold of the sweep, and whether LLVM inlines the
                 // `from_fn` closure adapter varies with the crate's
                 // codegen-unit partition.
-                if let Some(table)=&engine.compact_ring {
-                    let (low,high)=engine.core[3*old..3*old+6].split_at(3);
+                if let Some(table) = &engine.compact_ring {
+                    let (low, high) = engine.core[3 * old..3 * old + 6].split_at(3);
                     [
-                        E::fold_one(context,low[0],high[0]),
-                        E::fold_one(context,low[1],high[1]),
-                        E::fold_one(context,low[2],high[2]),
+                        E::fold_one(context, low[0], high[0]),
+                        E::fold_one(context, low[1], high[1]),
+                        E::fold_one(context, low[2], high[2]),
                         table.at(index),
                     ]
                 } else {
-                let (low, high) = engine.core[4 * old..4 * old + 8].split_at(4);
-                [
-                    E::fold_one(context, low[0], high[0]),
-                    E::fold_one(context, low[1], high[1]),
-                    E::fold_one(context, low[2], high[2]),
-                    E::fold_one(context, low[3], high[3]),
-                ]
+                    let (low, high) = engine.core[4 * old..4 * old + 8].split_at(4);
+                    [
+                        E::fold_one(context, low[0], high[0]),
+                        E::fold_one(context, low[1], high[1]),
+                        E::fold_one(context, low[2], high[2]),
+                        E::fold_one(context, low[3], high[3]),
+                    ]
                 }
             };
             if transition {
                 values[3] *= engine.ring.row_scale.as_ref().unwrap()[index];
             }
             if round == 2 {
-                if engine.compact_ring.is_none() { core[local]=values[3]; }
+                if engine.compact_ring.is_none() {
+                    core[local] = values[3];
+                }
             } else if round > 2 {
                 if engine.compact_ring.is_some() && !transition {
-                    core[3*local..3*local+3].copy_from_slice(&values[..3]);
+                    core[3 * local..3 * local + 3].copy_from_slice(&values[..3]);
                 } else {
-                    core[4*local..4*local+4].copy_from_slice(&values);
+                    core[4 * local..4 * local + 4].copy_from_slice(&values);
                 }
             }
             if digits_active && !digit_ready {
@@ -1185,14 +1190,25 @@ impl<'s, 'a> RoundContext<'s, 'a> {
         if self.engine.compact_ring.is_some() && !self.transition {
             // The shared public lane is never emitted into an owner buffer.
             if round <= 2 {
-                return emit_blocks::<0,0,0,0,0>(cells,chunk_cells,spare,run);
-            } else if digit_ready {
-                return emit_blocks::<3,0,0,0,0>(cells,chunk_cells,spare,run);
-            } else if !slack_active {
-                return emit_blocks::<3,{3*CORE_CHUNK_CELLS},0,0,0>(cells,chunk_cells,spare,run);
-            } else {
-                return emit_blocks::<3,{3*CORE_CHUNK_CELLS},0,CORE_CHUNK_CELLS,0>(cells,chunk_cells,spare,run);
+                return emit_blocks::<0, 0, 0, 0, 0>(cells, chunk_cells, spare, run);
             }
+            if digit_ready {
+                return emit_blocks::<3, 0, 0, 0, 0>(cells, chunk_cells, spare, run);
+            }
+            if !slack_active {
+                return emit_blocks::<3, { 3 * CORE_CHUNK_CELLS }, 0, 0, 0>(
+                    cells,
+                    chunk_cells,
+                    spare,
+                    run,
+                );
+            }
+            return emit_blocks::<3, { 3 * CORE_CHUNK_CELLS }, 0, CORE_CHUNK_CELLS, 0>(
+                cells,
+                chunk_cells,
+                spare,
+                run,
+            );
         }
         if round == 1 {
             emit_blocks::<0, 0, 0, 0, 0>(cells, chunk_cells, spare, run)
