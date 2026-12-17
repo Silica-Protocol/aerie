@@ -2,20 +2,21 @@
 
 use aerie_falcon_witness::prepare_direct_witness_convolution;
 #[cfg(test)]
+use crate::substrate::Width14Config;
+#[cfg(test)]
 use akita_config::SetupRequirements;
 #[cfg(test)]
 use akita_error::AkitaError;
 use akita_params::{PrecommittedGroupProfiles, ScheduleLookupKey};
-use akita_pcs::{new_prover_setup, AkitaProverSetup, CpuBackend, GroupContext};
+use akita_pcs::{new_prover_setup, AkitaProverSetup, CpuBackend};
 #[cfg(test)]
 use akita_verifier::AkitaVerifier;
 use std::sync::Arc;
 
-use super::group::group_polynomial;
 use super::{Error, FalconVerifierSetup};
-use crate::protocol::manifest::{CommitmentManifest, PcsFamily};
+use crate::protocol::manifest::CommitmentManifest;
 use crate::protocol::{AggregationParams, FalconDegree};
-use crate::substrate::{BaseField, GroupOpeningScheme, OpeningField, Width14Config, Width4Config};
+use crate::substrate::{BaseField, GroupOpeningScheme, OpeningField, Width4Config};
 use aerie_falcon::protocol::pcs::{
     group_cells_of, max_physical_vars, shared_setup_requirements, total_group_polynomials,
     verifier_group_profiles_of,
@@ -58,8 +59,8 @@ impl ProverCore {
         })?;
         backend.prewarm(schedule.schedule())?;
         let precommitted = PrecommittedGroupProfiles::from_profiles(precommitteds)?;
-        tracing::info_span!("v1.setup.compression_caches")
-            .in_scope(|| warm_compression_caches(&backend, &manifest, &precommitted))?;
+        // The real commitments populate compression caches on demand.
+        // Keep schedule prewarming above; avoid dummy zero commitments.
         Ok(Self {
             degree,
             records,
@@ -118,38 +119,6 @@ impl<P: AggregationParams> FalconAggregateSetup<P> {
     pub const fn verifier(&self) -> &FalconVerifierSetup<P> {
         &self.verifier
     }
-}
-
-fn warm_compression_caches(
-    backend: &CpuBackend<BaseField, OpeningField>,
-    manifest: &CommitmentManifest,
-    precommitted: &PrecommittedGroupProfiles,
-) -> Result<(), Error> {
-    // Manifest order, families and commit contexts: the cache shape depends
-    // only on the physical arity, the width and the scheduled commit
-    // parameters, so zero tables of each logical length suffice.
-    let final_slot = manifest.group_count() - 1;
-    for (slot, descriptor) in manifest.groups().iter().enumerate() {
-        let cells = vec![0_i16; descriptor.logical_cells];
-        let polynomials = (0..descriptor.logical_polynomials)
-            .map(|_| group_polynomial(&cells))
-            .collect::<Result<Vec<_>, _>>()?;
-        let source = backend.import_source(polynomials)?;
-        let context = if slot == final_slot {
-            GroupContext::scheduler_with_precommitted_groups(precommitted)
-        } else {
-            GroupContext::scheduler_without_precommitted_groups()
-        };
-        match descriptor.family {
-            PcsFamily::Width14 => {
-                backend.commit(Width14Config::catalog()?, &source, context)?;
-            }
-            PcsFamily::Width4 => {
-                backend.commit(Width4Config::catalog()?, &source, context)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

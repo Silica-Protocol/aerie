@@ -150,10 +150,21 @@ fn first_tables(
     geometry: &Geometry,
     cores: &ProjectionCores,
 ) -> (Vec<i64>, Vec<i64>, RetainedDelta) {
+    first_tables_impl(batch,geometry,cores,true)
+}
+
+fn first_tables_impl(
+    batch:&FalconWitness,geometry:&Geometry,cores:&ProjectionCores,skip:bool,
+)->(Vec<i64>,Vec<i64>,RetainedDelta){
     let n = geometry.n;
     let low_records = geometry.low_records();
     let fiber_cells = low_records * n;
     let matrices = FirstMatrices::new(cores, geometry);
+    let active_end=(batch.live_rows..geometry.records).rev().find(|&row|{
+        batch.s1[row*n..(row+1)*n].iter().any(|&v|v!=0)
+            ||batch.slack[row*4..(row+1)*4].iter().any(|&v|v!=0)
+    }).map_or(batch.live_rows,|row|row+1);
+    let active_end=if skip{active_end}else{geometry.records};
 
     let mut first = vec![0_i64; geometry.rest_size() * FIRST_CHANNELS];
     let mut first_without_slack = vec![0_i64; first.len()];
@@ -177,6 +188,7 @@ fn first_tables(
     )| {
         let fibers = out.len() / FIRST_CHANNELS;
         let first_fiber = job * FIBERS_PER_JOB;
+        if first_fiber*low_records>=active_end{return;}
         let record_range = first_fiber * low_records..(first_fiber + fibers) * low_records;
 
         // Norm channels: s_1 is contiguous per fiber, then slack.
@@ -400,6 +412,7 @@ fn forward_layer_split(core: &Core, input: &[i64], limbs: usize) -> Vec<i128> {
         .collect();
     let mut out = vec![0_i128; fibers * core.rows()];
     let apply = |(digits, dots): &mut (Vec<i16>, Vec<i64>), (out, input): (&mut [i128], &[i64])| {
+        if input.iter().all(|&value|value==0){return;}
         digits.resize(limbs * block, 0);
         dots.resize(limbs * core.rows(), 0);
         for (col, &value) in input.iter().enumerate() {
@@ -521,6 +534,33 @@ pub(crate) fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fap17_projection_suffix_matches_dense(){
+        use aerie_falcon_native::{Falcon512,Falcon1024};
+        use aerie_falcon_statement::DirectParams;
+        use aerie_falcon_witness::DirectRow;
+        fn check<P:DirectParams>(){
+            let rows=(0..33).map(|i|DirectRow::<P>::synthetic(700+i).unwrap()).collect::<Vec<_>>();
+            let mut batch=FalconWitness::from_rows(&rows);
+            crate::protocol::pad_witness(&mut batch).unwrap();
+            let degree=crate::protocol::FalconDegree::from_degree(P::DEGREE).unwrap();
+            let geometry=Geometry::new(degree,batch.padded_rows).unwrap();
+            let cores=ProjectionCores::derive(&[31;32],&geometry,batch.live_rows);
+            for tamper in [false,true]{
+                if tamper{
+                    // A nonzero dead source must not be silently skipped.
+                    batch.s1[45*P::DEGREE+7]=17;
+                    batch.slack[47*4+1]=-3;
+                }
+                let (a,b,c)=first_tables_impl(&batch,&geometry,&cores,false);
+                let (x,y,z)=first_tables_impl(&batch,&geometry,&cores,true);
+                assert_eq!(a,x);assert_eq!(b,y);
+                assert_eq!(c.narrow,z.narrow);assert_eq!(c.wide,z.wide);
+            }
+        }
+        check::<Falcon512>();check::<Falcon1024>();
+    }
 
     #[test]
     fn split_layer_matches_wide_at_digit_interval_endpoints() {

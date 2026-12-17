@@ -433,6 +433,19 @@ impl SourceTables {
     fn build_of<P: FalconParams>(s2: &[i16], records: usize) -> Result<Self, SourceTableError> {
         let degree = P::DEGREE;
         let cells = records * degree;
+        let active=s2.chunks_exact(degree).rposition(|row|row.iter().any(|&v|v!=0)).map_or(0,|i|i+1);
+        let zero=if active<records{
+            let witness=encodability_row::<P>(&vec![0i16;degree],active)?;
+            let mut images:[Vec<u8>;3]=std::array::from_fn(|_|vec![0;degree/2]);
+            let mut raws:[Vec<u8>;3]=std::array::from_fn(|_|vec![0;degree/2]);
+            for (((source,minimum),image),raw) in [witness.a0(),witness.a1(),witness.a2()]
+                .into_iter().map(AsRef::as_ref).zip(COEFFICIENT_MINIMA).zip(&mut images).zip(&mut raws){
+                encode_coefficient_pair_codes(source,minimum,image,raw);
+            }
+            let mut signs=vec![0;degree/64];
+            encode_sign_bits(witness.sigma().as_ref(),&mut signs);
+            Some((images,raws,signs,*witness.budget_digits()))
+        }else{None};
         let mut tables = Self {
             degree: FalconDegree::from_degree(degree)?,
             records,
@@ -482,6 +495,14 @@ impl SourceTables {
             records
                 .enumerate()
                 .try_for_each(|(record, (images, raws, signs, u0, u1, u2))| {
+                    if record>=active{
+                        let (zi,zr,zs,zu)=zero.as_ref().expect("zero suffix");
+                        for (dst,src) in images.into_iter().zip(zi){dst.copy_from_slice(src);}
+                        for (dst,src) in raws.into_iter().zip(zr){dst.copy_from_slice(src);}
+                        signs.copy_from_slice(zs);
+                        *u0=zu[0];*u1=zu[1];*u2=zu[2];
+                        return Ok::<_,SourceTableError>(());
+                    }
                     let witness =
                         encodability_row::<P>(&s2[record * degree..(record + 1) * degree], record)?;
                     let digits = witness.budget_digits();
@@ -505,6 +526,23 @@ impl SourceTables {
         #[cfg(not(feature = "parallel"))]
         for record in 0..records {
             let start = record * degree;
+            if record>=active{
+                let (zi,zr,zs,zu)=zero.as_ref().expect("zero suffix");
+                for (dst,&v) in tables.u.iter_mut().zip(zu){dst[record]=v;}
+                let CoefficientCells::Compact{raw16,image8}=&mut tables.coefficients else{
+                    unreachable!("new source tables use compact coefficient storage")
+                };
+                let r=start/2..(start+degree)/2;
+                for i in 0..3{
+                    unique_codes(&mut raw16[i])[r.clone()].copy_from_slice(&zr[i]);
+                    unique_codes(&mut image8[i])[r.clone()].copy_from_slice(&zi[i]);
+                }
+                let SignCells::Bits(signs)=&mut tables.signs else{
+                    unreachable!("new source tables use bit-packed signs")
+                };
+                signs[start/64..(start+degree)/64].copy_from_slice(zs);
+                continue;
+            }
             let witness = encodability_row::<P>(&s2[start..start + degree], record)?;
             for (table, &digit) in tables.u.iter_mut().zip(witness.budget_digits()) {
                 table[record] = digit;
@@ -959,6 +997,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fap17_zero_suffix_matches_native_rows(){
+        fn check<P:FalconParams>(){
+            let d=P::DEGREE;
+            for live in [0,1,3,5,9,16]{
+                let mut s2=vec![0i16;16*d];
+                for row in 0..live{
+                    s2[row*d]=(row+1) as i16;
+                    s2[row*d+d-1]=-((row+1) as i16);
+                }
+                let tables=SourceTables::build_from_s2(d,16,&s2).unwrap();
+                for row in 0..16{
+                    let expected=encodability_row::<P>(&s2[row*d..(row+1)*d],row).unwrap();
+                    for j in 0..d{
+                        let i=row*d+j;
+                        assert_eq!(tables.a0_view().get(i),expected.a0().as_ref()[j]);
+                        assert_eq!(tables.a1_view().get(i),expected.a1().as_ref()[j]);
+                        assert_eq!(tables.a2_view().get(i),expected.a2().as_ref()[j]);
+                        assert_eq!(tables.sigma_view().get(i),expected.sigma().as_ref()[j]);
+                    }
+                    for (i,&v) in expected.budget_digits().iter().enumerate(){
+                        assert_eq!(tables.u[i][row],v);
+                    }
+                }
+            }
+        }
+        check::<Falcon512>();check::<Falcon1024>();
     }
 
     #[test]
