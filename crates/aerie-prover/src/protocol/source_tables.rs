@@ -529,15 +529,22 @@ impl SourceTables {
             if record>=active{
                 let (zi,zr,zs,zu)=zero.as_ref().expect("zero suffix");
                 for (dst,&v) in tables.u.iter_mut().zip(zu){dst[record]=v;}
-                let CoefficientCells::Compact{raw16,image8}=&mut tables.coefficients else{
-                    unreachable!("new source tables use compact coefficient storage")
+                let (raw16, image8) = match &mut tables.coefficients {
+                    CoefficientCells::Compact { raw16, image8 } => (raw16, image8),
+                    #[cfg(any(test, feature = "internals"))]
+                    CoefficientCells::Wide(_) => {
+                        unreachable!("new source tables use compact coefficient storage")
+                    }
                 };
                 let r=start/2..(start+degree)/2;
                 for i in 0..3{
                     unique_codes(&mut raw16[i])[r.clone()].copy_from_slice(&zr[i]);
                     unique_codes(&mut image8[i])[r.clone()].copy_from_slice(&zi[i]);
                 }
-                let SignCells::Bits(signs)=&mut tables.signs else{
+                #[cfg(not(any(test, feature = "internals")))]
+                let SignCells::Bits(signs) = &mut tables.signs;
+                #[cfg(any(test, feature = "internals"))]
+                let SignCells::Bits(signs) = &mut tables.signs else {
                     unreachable!("new source tables use bit-packed signs")
                 };
                 signs[start/64..(start+degree)/64].copy_from_slice(zs);

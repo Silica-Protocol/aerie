@@ -1,0 +1,112 @@
+name: Temporary Aerie main repair
+on:
+  push:
+    branches: [fix/main-qualification]
+permissions:
+  contents: read
+concurrency:
+  group: aerie-main-repair
+  cancel-in-progress: false
+jobs:
+  repair:
+    if: github.repository == 'Silica-Protocol/aerie' && github.ref == 'refs/heads/fix/main-qualification'
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 90
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      RUSTFLAGS: "-D warnings"
+      RUST_MIN_STACK: "67108864"
+      RAYON_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
+        with:
+          cache: false
+          components: rustfmt, clippy
+      - name: Isolate build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP"
+          if mountpoint -q /midas && test -w /midas && df -Pk /midas | awk 'NR==2 {exit !($4 >= 20*1024*1024)}'; then root=/midas; fi
+          scratch=$(mktemp -d "$root/aerie-repair-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-XXXXXX")
+          echo "SCRATCH=$scratch" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$scratch/target" >> "$GITHUB_ENV"
+          mkdir -p "$scratch/evidence"
+          df -h "$scratch"
+          df -i "$scratch"
+      - name: Format and refresh only affected lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all
+          python3 - <<'PY'
+          import pathlib, subprocess, tomllib
+          manifests = [pathlib.Path("Cargo.toml"), pathlib.Path("crates/aerie-falcon/fuzz/Cargo.toml"), pathlib.Path("crates/aerie-falcon-native/fuzz/Cargo.toml")]
+          desired = [("serde_json", "1.0.157"), ("serde", "1.0.228"), ("pin-project-lite", "0.2.19"), ("ctutils", "0.4.9")]
+          for manifest in manifests:
+              lock = manifest.with_name("Cargo.lock")
+              def versions(name):
+                  return [p["version"] for p in tomllib.loads(lock.read_text())["package"] if p["name"] == name]
+              # The Falcon fuzz graph still references the previous Akita source.
+              if manifest.parent != pathlib.Path("."):
+                  subprocess.run(["cargo", "metadata", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
+              for package, version in desired:
+                  current = versions(package)
+                  if current and current != [version]:
+                      if len(current) != 1:
+                          raise RuntimeError(f"ambiguous {package}: {current}")
+                      subprocess.run(["cargo", "update", "--manifest-path", str(manifest), "-p", package, "--precise", version], check=True)
+              for package, version in desired + [("serde_core", "1.0.228"), ("serde_derive", "1.0.228")]:
+                  current = versions(package)
+                  if current and current != [version]:
+                      raise RuntimeError(f"{manifest}: {package} resolves to {current}, expected {version}")
+              subprocess.run(["cargo", "metadata", "--locked", "--manifest-path", str(manifest), "--format-version", "1"], check=True, stdout=subprocess.DEVNULL)
+          PY
+          cargo fmt --all --check
+          git diff --check
+          git diff --no-ext-diff --no-color > "$SCRATCH/evidence/generated.patch"
+          echo 'AERIE_GENERATED_PATCH_BEGIN'
+          cat "$SCRATCH/evidence/generated.patch"
+          echo 'AERIE_GENERATED_PATCH_END'
+          sha256sum "$SCRATCH/evidence/generated.patch"
+      - name: Require scratch capacity before Rust builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -Pk "$SCRATCH" | awk 'NR==2 {if ($4 < 20*1024*1024) {print "Need 20 GiB free"; exit 1}}'
+          df -Pi "$SCRATCH" | awk 'NR==2 {if ($2 == 0 || $4 == "-") print "Inode count not reported; byte-space guard remains active"; else if ($4 < 100000) {print "Need 100000 free inodes"; exit 1}}'
+      - name: Witness rejection and exact parity, default and serial
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p aerie-falcon-witness --lib
+          cargo test --locked -p aerie-falcon-witness --lib --no-default-features
+      - name: Serial build and strict targeted lint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo check --locked -p aerie --no-default-features --features prover
+          cargo clippy --locked -p aerie-falcon-witness -p aerie-prover --all-targets -- -D warnings
+          cargo clippy --locked -p aerie-falcon-witness -p aerie-prover --all-targets --no-default-features -- -D warnings
+      - name: Catalog coverage, pinned metadata and ledger
+        run: cargo test --locked -p aerie-pcs-config --no-default-features --test schedule_catalog_regen
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always() && env.SCRATCH != ''
+        with:
+          name: aerie-main-repair-generated-patch
+          path: ${{ env.SCRATCH }}/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remove only isolated build and evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${SCRATCH:-}" ]; then
+            case "$SCRATCH" in "$RUNNER_TEMP"/aerie-repair-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"-*|/midas/aerie-repair-"$GITHUB_RUN_ID"-"$GITHUB_RUN_ATTEMPT"-*) rm -rf -- "$SCRATCH";; *) exit 1;; esac
+          fi

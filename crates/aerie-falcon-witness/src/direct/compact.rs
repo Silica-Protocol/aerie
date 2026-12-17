@@ -218,9 +218,11 @@ impl CompactDirectBatch {
                     }
                     Ok::<(),E>(())
                 });
-                match spawned{
-                    Ok(handle)=>handles.push(handle),
-                    Err(_)=>{failure=Some(worker_error());break;}
+                if let Ok(handle) = spawned {
+                    handles.push(handle);
+                } else {
+                    failure = Some(worker_error());
+                    break;
                 }
             }
             for handle in handles{
@@ -357,7 +359,8 @@ fn native_auxiliaries<P:DirectParams>(
     // Existing one-wide-prime NTT + q CRT reconstructs the integer lift.
     let residue:Vec<i16>=t.iter().zip(s1).map(|(&t,&s1)|
         (i64::from(t)-i64::from(s1)).rem_euclid(FALCON_Q) as i16).collect();
-    let product=super::convolution_negacyclic_i16_from_mod_q::<P>(h,s2,&residue);
+    let product = super::convolution::try_convolution_negacyclic_i16_from_mod_q::<P>(h, s2, &residue)
+        .map_err(DirectError::NonIntegralLift)?;
     let aux=CompactDirectAuxiliaries::derive_from_product::<P>(t,s1,s2,norm,&product)?;
     Ok((aux,true))
 }
@@ -378,8 +381,8 @@ mod tests {
         fn check<P:DirectParams>(){
             use aerie_falcon_native::params::FixedArray;
             let d=P::DEGREE;
-            let h:Vec<i16>=(0..d).map(|i|((i*7919+71)%12289) as i16-6144).collect();
-            let s2:Vec<i16>=(0..d).map(|i|((i*37+19)%17) as i16-8).collect();
+            let h:Vec<i16>=(0..d).map(|i|i16::try_from((i*7919+71)%12289).unwrap()-6144).collect();
+            let s2:Vec<i16>=(0..d).map(|i|i16::try_from((i*37+19)%17).unwrap()-8).collect();
             let s1=vec![0i16;d];
             let product=super::super::convolution_negacyclic_i16::<P>(&h,&s2);
             let t:Vec<i16>=product.iter().map(|&x|{
@@ -410,8 +413,27 @@ mod tests {
             assert!(native_auxiliaries::<P>(h.as_ref(),t.as_ref(),s1.as_ref(),s2.as_ref()).unwrap().1);
             let mut bad=t;
             bad.as_mut()[0]+=1;
-            assert!(CompactDirectBatch::try_from_native_components::<P,DirectError>(
-                3, |_|Ok([h,bad,s1,s2]),|e|e).is_err());
+            assert!(matches!(
+                CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                    3, |_| Ok([h, bad, s1, s2]), |e| e),
+                Err(DirectError::NonIntegralLift(0))
+            ));
+            assert!(matches!(
+                CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
+                    65, 8, |i| Ok([h, if i == 64 { bad } else { t }, s1, s2]),
+                    |e| e, || DirectError::InvalidLength),
+                Err(DirectError::NonIntegralLift(0))
+            ));
+            // A sparse product is exact without CRT; an inconsistent supplied
+            // residue must be rejected there too.
+            let zero = <P::Array<i16> as FixedArray<i16>>::from_slice(&vec![0; d]).unwrap();
+            let mut bad_zero = zero;
+            bad_zero.as_mut()[0] = 1;
+            assert!(matches!(
+                CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                    1, |_| Ok([zero, bad_zero, s1, s2]), |e| e),
+                Err(DirectError::NonIntegralLift(0))
+            ));
         }
         check::<Falcon512>();check::<Falcon1024>();
         // Large public coefficients and cancelling alternating s2 make

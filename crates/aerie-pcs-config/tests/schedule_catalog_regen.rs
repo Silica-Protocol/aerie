@@ -507,7 +507,7 @@ fn audit_revision_from_lockfile(lockfile: &str) -> Result<String, String> {
         let source = package.source.as_deref()
             .ok_or_else(|| format!("{name} must have a canonical Git source; path patches are not supported for audits"))?;
         let pinned = source
-            .strip_prefix("git+https://github.com/LayerZero-Labs/akita.git?rev=")
+            .strip_prefix("git+https://github.com/Silica-Protocol/akita.git?rev=")
             .ok_or_else(|| {
                 format!("{name} has a noncanonical repository or missing explicit rev: {source}")
             })?;
@@ -546,7 +546,7 @@ fn audit_akita_revision() -> String {
 fn audit_revision_metadata_is_strict() {
     let revision = "0123456789abcdef0123456789abcdef01234567";
     let source =
-        format!("git+https://github.com/LayerZero-Labs/akita.git?rev={revision}#{revision}");
+        format!("git+https://github.com/Silica-Protocol/akita.git?rev={revision}#{revision}");
     let package = |name: &str, source: Option<&str>| {
         format!(
             "[[package]]\nname = {name:?}\nversion = \"0.1.0\"\n{}",
@@ -597,14 +597,15 @@ fn audit_revision_metadata_is_strict() {
         for rejected in [
             "path+file:///tmp/akita".to_owned(),
             "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
-            source.replace("LayerZero-Labs", "other"),
-            format!("git+https://github.com/LayerZero-Labs/akita.git#{revision}"),
-            format!("git+https://github.com/LayerZero-Labs/akita.git?rev={revision}"),
+            source.replace("Silica-Protocol", "other"),
+            source.replace("Silica-Protocol", "LayerZero-Labs"),
+            format!("git+https://github.com/Silica-Protocol/akita.git#{revision}"),
+            format!("git+https://github.com/Silica-Protocol/akita.git?rev={revision}"),
             source.replace(revision, "abc"),
             source.replace(revision, "g123456789abcdef0123456789abcdef01234567"),
-            format!("git+https://github.com/LayerZero-Labs/akita.git?rev={revision}#abc"),
+            format!("git+https://github.com/Silica-Protocol/akita.git?rev={revision}#abc"),
             format!(
-                "git+https://github.com/LayerZero-Labs/akita.git?rev={revision}#{}",
+                "git+https://github.com/Silica-Protocol/akita.git?rev={revision}#{}",
                 "f".repeat(40)
             ),
             source.replace(revision, &"f".repeat(40)),
