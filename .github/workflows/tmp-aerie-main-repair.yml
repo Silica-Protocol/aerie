@@ -70,7 +70,7 @@ jobs:
   repair:
     needs: prepare
     if: github.repository == 'Silica-Protocol/aerie' && github.ref == 'refs/heads/fix/main-qualification' && needs.prepare.outputs.changed == 'false'
-    runs-on: [self-hosted, Linux]
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       CARGO_BUILD_JOBS: "1"
