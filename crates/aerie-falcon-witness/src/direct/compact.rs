@@ -532,6 +532,10 @@ mod tests {
         }
         check::<Falcon512>();
         check::<Falcon1024>();
+    }
+
+    #[test]
+    fn fap06f_native_compact_wide_fallback_matches_direct() {
         // Large public coefficients and cancelling alternating s2 make
         // the sufficient bound inconclusive, though the actual w fits.
         let h = [32767i16; 1024];
