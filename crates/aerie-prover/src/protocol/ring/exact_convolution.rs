@@ -241,7 +241,7 @@ fn table_impl<const D: usize>(
             .par_chunks_mut(D)
             .zip(representatives.par_iter())
             .for_each_init(RowScratch::new, |scratch, (out, &record)| {
-                convolve(scratch, record, out)
+                convolve(scratch, record, out);
             });
         #[cfg(not(feature = "parallel"))]
         {
