@@ -554,7 +554,8 @@ impl SourceTables {
                         unreachable!("new source tables use compact coefficient storage")
                     }
                 };
-                let r = start / 2..(start + degree) / 2;
+                let pair_start = start / 2;
+                let r = pair_start..pair_start + degree / 2;
                 for i in 0..3 {
                     unique_codes(&mut raw16[i])[r.clone()].copy_from_slice(&zr[i]);
                     unique_codes(&mut image8[i])[r.clone()].copy_from_slice(&zi[i]);
