@@ -74,7 +74,7 @@ version = "0.2.0"
 [[package]]
 name = "akita-algebra"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-error",
  "akita-serialization",
@@ -87,7 +87,7 @@ dependencies = [
 [[package]]
 name = "akita-challenges"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-error",
  "akita-transcript",
@@ -100,7 +100,7 @@ dependencies = [
 [[package]]
 name = "akita-config"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-challenges",
  "akita-error",
@@ -115,7 +115,7 @@ dependencies = [
 [[package]]
 name = "akita-error"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "thiserror",
 ]
@@ -123,7 +123,7 @@ dependencies = [
 [[package]]
 name = "akita-params"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-algebra",
  "akita-challenges",
@@ -140,7 +140,7 @@ dependencies = [
 [[package]]
 name = "akita-schedules"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-challenges",
  "akita-error",
@@ -152,7 +152,7 @@ dependencies = [
 [[package]]
 name = "akita-serialization"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "jolt-field",
  "jolt-poly",
@@ -162,7 +162,7 @@ dependencies = [
 [[package]]
 name = "akita-sumcheck"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-algebra",
  "akita-error",
@@ -175,7 +175,7 @@ dependencies = [
 [[package]]
 name = "akita-transcript"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-error",
  "jolt-field",
@@ -185,7 +185,7 @@ dependencies = [
 [[package]]
 name = "akita-types"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-algebra",
  "akita-challenges",
@@ -204,7 +204,7 @@ dependencies = [
 [[package]]
 name = "akita-verifier"
 version = "0.1.0"
-source = "git+https://github.com/LayerZero-Labs/akita.git?rev=e023b6a46143f7b23199ccecb2684192baf7b640#e023b6a46143f7b23199ccecb2684192baf7b640"
+source = "git+https://github.com/Silica-Protocol/akita.git?rev=fb79fd74a20de3991a9ea0936e92a2c94bb91035#fb79fd74a20de3991a9ea0936e92a2c94bb91035"
 dependencies = [
  "akita-algebra",
  "akita-challenges",
@@ -309,9 +309,9 @@ dependencies = [
 
 [[package]]
 name = "ctutils"
-version = "0.4.2"
+version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d5515a3834141de9eafb9717ad39eea8247b5674e6066c404e8c4b365d2a29e"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
 dependencies = [
  "cmov",
 ]
@@ -688,9 +688,9 @@ checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "ppv-lite86"
@@ -778,9 +778,9 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -788,29 +788,29 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.228"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 3.0.6",
+ "syn 2.0.118",
 ]
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
