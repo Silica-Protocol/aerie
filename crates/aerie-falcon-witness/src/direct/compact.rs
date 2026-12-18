@@ -496,42 +496,48 @@ mod tests {
                     .unwrap()
                     .1
             );
-            let mut bad = t;
-            bad.as_mut()[0] += 1;
-            assert!(matches!(
-                CompactDirectBatch::try_from_native_components::<P, DirectError>(
-                    3,
-                    |_| Ok([h, bad, s1, s2]),
-                    |e| e
-                ),
-                Err(DirectError::NonIntegralLift(0))
-            ));
-            assert!(matches!(
-                CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
-                    65,
-                    8,
-                    |i| Ok([h, if i == 64 { bad } else { t }, s1, s2]),
-                    |e| e,
-                    || DirectError::InvalidLength
-                ),
-                Err(DirectError::NonIntegralLift(0))
-            ));
-            // A sparse product is exact without CRT; an inconsistent supplied
-            // residue must be rejected there too.
-            let zero = <P::Array<i16> as FixedArray<i16>>::from_slice(&vec![0; d]).unwrap();
-            let mut bad_zero = zero;
-            bad_zero.as_mut()[0] = 1;
-            assert!(matches!(
-                CompactDirectBatch::try_from_native_components::<P, DirectError>(
-                    1,
-                    |_| Ok([zero, bad_zero, s1, s2]),
-                    |e| e
-                ),
-                Err(DirectError::NonIntegralLift(0))
-            ));
+            assert_malformed_native_components::<P>([h, t, s1, s2]);
         }
         check::<Falcon512>();
         check::<Falcon1024>();
+    }
+
+    fn assert_malformed_native_components<P: DirectParams>([h, t, s1, s2]: [P::Array<i16>; 4]) {
+        use aerie_falcon_native::params::FixedArray;
+        let d = P::DEGREE;
+        let mut bad = t;
+        bad.as_mut()[0] += 1;
+        assert!(matches!(
+            CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                3,
+                |_| Ok([h, bad, s1, s2]),
+                |e| e
+            ),
+            Err(DirectError::NonIntegralLift(0))
+        ));
+        assert!(matches!(
+            CompactDirectBatch::try_from_native_components_parallel::<P, DirectError>(
+                65,
+                8,
+                |i| Ok([h, if i == 64 { bad } else { t }, s1, s2]),
+                |e| e,
+                || DirectError::InvalidLength
+            ),
+            Err(DirectError::NonIntegralLift(0))
+        ));
+        // A sparse product is exact without CRT; an inconsistent supplied
+        // residue must be rejected there too.
+        let zero = <P::Array<i16> as FixedArray<i16>>::from_slice(&vec![0; d]).unwrap();
+        let mut bad_zero = zero;
+        bad_zero.as_mut()[0] = 1;
+        assert!(matches!(
+            CompactDirectBatch::try_from_native_components::<P, DirectError>(
+                1,
+                |_| Ok([zero, bad_zero, s1, s2]),
+                |e| e
+            ),
+            Err(DirectError::NonIntegralLift(0))
+        ));
     }
 
     #[test]
