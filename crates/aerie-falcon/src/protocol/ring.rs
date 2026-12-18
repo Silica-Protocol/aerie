@@ -20,7 +20,7 @@ pub use functional::functional_evaluation_canonical_for_bench;
 pub use functional::PublicRingKeys;
 mod targets;
 pub use targets::target_evaluation_i16;
-pub use targets::{target_evaluation, PublicTargets, Native1024TargetRows};
+pub use targets::{target_evaluation, Native1024TargetRows, PublicTargets};
 
 /// Falcon-512 coefficient variable count, kept for the fixed-degree tests.
 #[cfg(any(test, feature = "internals"))]

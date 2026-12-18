@@ -46,8 +46,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # Every git dependency must be one of the pinned trees below; a new git
 # source is a policy change, not a routine dependency bump.
 allow-git = [
-  # Upstream Akita and the jolt-field revision pinned with it.
-  "https://github.com/LayerZero-Labs/akita.git",
+  # Qualified Silica Akita deadlock backport and the pinned jolt-field tree.
+  "https://github.com/Silica-Protocol/akita.git",
   "https://github.com/a16z/jolt",
   # spongefish, a git dependency of akita-transcript and of aerie-falcon's
   # vendored PIOP transcript.

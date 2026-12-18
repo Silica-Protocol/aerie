@@ -14,8 +14,8 @@ use jolt_field::{One, Ring, Unreduced, Zero};
 #[cfg(feature = "parallel")]
 use rayon::prelude::*;
 
-use crate::protocol::kernels::SignSource;
 use super::RingTable;
+use crate::protocol::kernels::SignSource;
 
 type SmallAccum = <E as Unreduced>::SmallProduct;
 type Product = <E as Unreduced>::Product;
@@ -237,8 +237,12 @@ fn table_impl<const D: usize>(
     let grouped = groups.map(|(representatives, ids)| {
         let mut table = vec![E::zero(); representatives.len() * D];
         #[cfg(feature = "parallel")]
-        table.par_chunks_mut(D).zip(representatives.par_iter()).for_each_init(
-            RowScratch::new, |scratch, (out, &record)| convolve(scratch, record, out));
+        table
+            .par_chunks_mut(D)
+            .zip(representatives.par_iter())
+            .for_each_init(RowScratch::new, |scratch, (out, &record)| {
+                convolve(scratch, record, out);
+            });
         #[cfg(not(feature = "parallel"))]
         {
             let mut scratch = RowScratch::new();
@@ -251,21 +255,37 @@ fn table_impl<const D: usize>(
     if let Some((values, ids)) = grouped {
         let row_products = |record: usize| {
             let offset = ids[record] * D;
-            contract(record, &values[offset..offset+D])
+            contract(record, &values[offset..offset + D])
         };
-        let add = |mut left: [Product;3], right: [Product;3]| {
-            for i in 0..3 { left[i] += right[i]; } left
+        let add = |mut left: [Product; 3], right: [Product; 3]| {
+            for i in 0..3 {
+                left[i] += right[i];
+            }
+            left
         };
-        #[cfg(feature="parallel")]
-        let products=(0..live).into_par_iter().map(row_products).reduce(||[Product::zero();3],add);
-        #[cfg(not(feature="parallel"))]
-        let products=(0..live).map(row_products).fold([Product::zero();3],add);
-        return (RingTable{values,ids:Some(ids),records,width:D},products.map(E::reduce_product));
+        #[cfg(feature = "parallel")]
+        let products = (0..live)
+            .into_par_iter()
+            .map(row_products)
+            .reduce(|| [Product::zero(); 3], add);
+        #[cfg(not(feature = "parallel"))]
+        let products = (0..live).map(row_products).fold([Product::zero(); 3], add);
+        return (
+            RingTable {
+                values,
+                ids: Some(ids),
+                records,
+                width: D,
+            },
+            products.map(E::reduce_product),
+        );
     }
-    let fill = |scratch: &mut RowScratch<D>, record: usize, out: &mut [E]| -> [Product;3] {
-        if record >= live { return [Product::zero();3]; }
-        convolve(scratch,record,out);
-        contract(record,out)
+    let fill = |scratch: &mut RowScratch<D>, record: usize, out: &mut [E]| -> [Product; 3] {
+        if record >= live {
+            return [Product::zero(); 3];
+        }
+        convolve(scratch, record, out);
+        contract(record, out)
     };
     // Zero the table on the worker threads, which then first touch its pages.
     #[cfg(feature = "parallel")]
@@ -299,7 +319,15 @@ fn table_impl<const D: usize>(
             .map(|(record, row)| fill(&mut scratch, record, row))
             .fold([Product::zero(); 3], add)
     };
-    (RingTable{values:output,ids:None,records,width:D}, products.map(E::reduce_product))
+    (
+        RingTable {
+            values: output,
+            ids: None,
+            records,
+            width: D,
+        },
+        products.map(E::reduce_product),
+    )
 }
 
 pub(super) fn table_compact_with_round0<const D: usize>(
@@ -325,12 +353,18 @@ pub(super) fn table_compact_with_round0<const D: usize>(
 }
 
 #[cfg(test)]
-fn table_with_round0<const D:usize>(
-    h:&[i16],records:usize,live:usize,point:&[E],sigma:SignSource<'_>,
-    magnitude:&[i16],row_scale:&[E],
-)->(Vec<E>,[E;3]){
-    let (table,round)=table_compact_with_round0::<D>(h,records,live,point,sigma,magnitude,row_scale);
-    (table.expand(),round)
+fn table_with_round0<const D: usize>(
+    h: &[i16],
+    records: usize,
+    live: usize,
+    point: &[E],
+    sigma: SignSource<'_>,
+    magnitude: &[i16],
+    row_scale: &[E],
+) -> (Vec<E>, [E; 3]) {
+    let (table, round) =
+        table_compact_with_round0::<D>(h, records, live, point, sigma, magnitude, row_scale);
+    (table.expand(), round)
 }
 
 #[cfg(test)]
@@ -590,133 +624,194 @@ fn fap07c_grouped_table_matches_direct() {
     fn check<const D: usize>() {
         let records = 64;
         let live = 35;
-        let h: Vec<i16> = (0..records*D)
-            .map(|i| (((i % D)*7919 + (i/D % 3)*71) % 12289) as i16 - 6144).collect();
-        let sigma: Vec<i8> = (0..records*D).map(|i| if i % 3 == 0 {-1} else {1}).collect();
-        let magnitude: Vec<i16> = (0..records*D).map(|i| ((i*37+19)%2048) as i16).collect();
-        let scales: Vec<E> = (0..records).map(|i| E::from_u64((i+1) as u64)).collect();
+        let h: Vec<i16> = (0..records * D)
+            .map(|i| (((i % D) * 7919 + (i / D % 3) * 71) % 12289) as i16 - 6144)
+            .collect();
+        let sigma: Vec<i8> = (0..records * D)
+            .map(|i| if i % 3 == 0 { -1 } else { 1 })
+            .collect();
+        let magnitude: Vec<i16> = (0..records * D)
+            .map(|i| ((i * 37 + 19) % 2048) as i16)
+            .collect();
+        let scales: Vec<E> = (0..records).map(|i| E::from_u64((i + 1) as u64)).collect();
         let p = point(D.trailing_zeros() as usize);
         let weights = direct_eq_weights(&p);
         let (actual, coefficients) = table_with_round0::<D>(
-            &h,records,live,&p,SignSource::Direct(&sigma),&magnitude,&scales);
-        let expected: Vec<_> = (0..3).map(|g| direct_kernel_row(&h[g*D..(g+1)*D],&weights)).collect();
-        let mut c=[E::zero();3];
+            &h,
+            records,
+            live,
+            &p,
+            SignSource::Direct(&sigma),
+            &magnitude,
+            &scales,
+        );
+        let expected: Vec<_> = (0..3)
+            .map(|g| direct_kernel_row(&h[g * D..(g + 1) * D], &weights))
+            .collect();
+        let mut c = [E::zero(); 3];
         for i in 0..records {
-            let start=i*D;
-            if i>=live {
-                assert!(actual[start..start+D].iter().all(Zero::is_zero));
+            let start = i * D;
+            if i >= live {
+                assert!(actual[start..start + D].iter().all(Zero::is_zero));
                 continue;
             }
-            assert_eq!(&actual[start..start+D],expected[i%3].as_slice());
-            for j in (start..start+D).step_by(2) {
-                let w0=actual[j];let dw=actual[j+1]-w0;
-                let s0=i64::from(sigma[j]);let ds=i64::from(sigma[j+1])-s0;
-                let m0=i64::from(magnitude[j]);let dm=i64::from(magnitude[j+1])-m0;
-                c[0]+=scales[i]*w0*E::from_i64(s0*m0);
-                c[1]+=scales[i]*(dw*E::from_i64(ds*m0+s0*dm)+w0*E::from_i64(ds*dm));
-                c[2]+=scales[i]*dw*E::from_i64(ds*dm);
+            assert_eq!(&actual[start..start + D], expected[i % 3].as_slice());
+            for j in (start..start + D).step_by(2) {
+                let w0 = actual[j];
+                let dw = actual[j + 1] - w0;
+                let s0 = i64::from(sigma[j]);
+                let ds = i64::from(sigma[j + 1]) - s0;
+                let m0 = i64::from(magnitude[j]);
+                let dm = i64::from(magnitude[j + 1]) - m0;
+                c[0] += scales[i] * w0 * E::from_i64(s0 * m0);
+                c[1] +=
+                    scales[i] * (dw * E::from_i64(ds * m0 + s0 * dm) + w0 * E::from_i64(ds * dm));
+                c[2] += scales[i] * dw * E::from_i64(ds * dm);
             }
         }
-        assert_eq!(coefficients,c);
+        assert_eq!(coefficients, c);
     }
-    check::<512>();check::<1024>();
+    check::<512>();
+    check::<1024>();
 }
 
 /// Cache the first 64 distinct exact public rows. Every uncached overflow
 /// row is a singleton, never an approximate or hash-only match. The first
 /// 256 live rows form a bounded no-reuse probe, not a proof assumption.
-fn mixed_groups<const D:usize>(h:&[i16],live:usize)->Option<(Vec<usize>,Vec<usize>)>{
-    if live<32{return None}
-    let mut index=std::collections::HashMap::<&[i16],usize>::new();
-    let mut representatives=Vec::new();
-    let mut ids=Vec::with_capacity(live);
-    let mut reused=0usize;
-    for (record,row) in h[..live*D].chunks_exact(D).enumerate(){
-        let id=if let Some(&id)=index.get(row){
-            reused+=1;
+fn mixed_groups<const D: usize>(h: &[i16], live: usize) -> Option<(Vec<usize>, Vec<usize>)> {
+    if live < 32 {
+        return None;
+    }
+    let mut index = std::collections::HashMap::<&[i16], usize>::new();
+    let mut representatives = Vec::new();
+    let mut ids = Vec::with_capacity(live);
+    let mut reused = 0usize;
+    for (record, row) in h[..live * D].chunks_exact(D).enumerate() {
+        let id = if let Some(&id) = index.get(row) {
+            reused += 1;
             id
-        }else{
-            let id=representatives.len();
-            if index.len()<64{index.insert(row,id);}
+        } else {
+            let id = representatives.len();
+            if index.len() < 64 {
+                index.insert(row, id);
+            }
             representatives.push(record);
             id
         };
         ids.push(id);
-        if record==255 && reused==0{return None}
+        if record == 255 && reused == 0 {
+            return None;
+        }
     }
     // Require at least 25% fewer public polynomial rows. The decision is
     // based only on public inputs; it changes neither acceptance nor order.
-    (reused>=live.div_ceil(4)).then_some((representatives,ids))
+    (reused >= live.div_ceil(4)).then_some((representatives, ids))
 }
 
 #[cfg(test)]
 #[test]
-fn fap07g_mixed_group_policy(){
-    const D:usize=8;
-    let check=|owners:Vec<usize>,expected:Option<usize>|{
-        let h:Vec<i16>=owners.iter().flat_map(|&g|
-            (0..D).map(move |j|((g*71+j*7919)%12289) as i16-6144)).collect();
-        match (mixed_groups::<D>(&h,owners.len()),expected){
-            (Some((representatives,ids)),Some(n))=>{
-                assert_eq!(representatives.len(),n);
-                assert_eq!(ids.len(),owners.len());
-                for (i,&g) in ids.iter().enumerate(){
-                    let r=representatives[g];
-                    assert!(r<=i);
-                    assert_eq!(&h[i*D..(i+1)*D],&h[r*D..(r+1)*D]);
+fn fap07g_mixed_group_policy() {
+    const D: usize = 8;
+    let check = |owners: Vec<usize>, expected: Option<usize>| {
+        let h: Vec<i16> = owners
+            .iter()
+            .flat_map(|&g| (0..D).map(move |j| ((g * 71 + j * 7919) % 12289) as i16 - 6144))
+            .collect();
+        match (mixed_groups::<D>(&h, owners.len()), expected) {
+            (Some((representatives, ids)), Some(n)) => {
+                assert_eq!(representatives.len(), n);
+                assert_eq!(ids.len(), owners.len());
+                for (i, &g) in ids.iter().enumerate() {
+                    let r = representatives[g];
+                    assert!(r <= i);
+                    assert_eq!(&h[i * D..(i + 1) * D], &h[r * D..(r + 1) * D]);
                 }
             }
-            (None,None)=>{},
-            _=>panic!("unexpected grouping route"),
+            (None, None) => {}
+            _ => panic!("unexpected grouping route"),
         }
     };
-    check((0..1024).collect(),None);
-    check((0..31).map(|_|0).collect(),None);
-    check((0..1024).map(|i|i%8).collect(),Some(8));
-    check((0..1024).map(|i|if i%2==0{(i/2)%32}else{32+i}).collect(),Some(544));
-    check((0..4097).map(|i|if i%2==0{(i/2)%32}else{32+i}).collect(),Some(2080));
+    check((0..1024).collect(), None);
+    check((0..31).map(|_| 0).collect(), None);
+    check((0..1024).map(|i| i % 8).collect(), Some(8));
+    check(
+        (0..1024)
+            .map(|i| if i % 2 == 0 { (i / 2) % 32 } else { 32 + i })
+            .collect(),
+        Some(544),
+    );
+    check(
+        (0..4097)
+            .map(|i| if i % 2 == 0 { (i / 2) % 32 } else { 32 + i })
+            .collect(),
+        Some(2080),
+    );
     // Repeated overflow keys are intentionally kept as singletons when
     // not in the bounded index. No accidental merging after cap.
-    check((0..128).chain(std::iter::repeat_n(127,384)).collect(),None);
+    check(
+        (0..128).chain(std::iter::repeat_n(127, 384)).collect(),
+        None,
+    );
     // Late reuse after a zero-hit probe deliberately stays dense.
-    check((0..256).chain(std::iter::repeat_n(0,768)).collect(),None);
+    check((0..256).chain(std::iter::repeat_n(0, 768)).collect(), None);
 }
 
 #[cfg(test)]
 #[test]
-fn fap07g_mixed_ring_matches_direct(){
-    const D:usize=512;
-    let records=256;
-    let live=130;
-    let owners:Vec<usize>=(0..records).map(|i|if i%2==0{(i/2)%32}else{32+i}).collect();
-    let h:Vec<i16>=owners.iter().flat_map(|&g|
-        (0..D).map(move |j|((g*71+j*7919)%12289) as i16-6144)).collect();
-    let sigma:Vec<i8>=(0..records*D).map(|i|if i%3==0{-1}else{1}).collect();
-    let magnitude:Vec<i16>=(0..records*D).map(|i|((i*37+19)%2048) as i16).collect();
-    let scales:Vec<E>=(0..records).map(|i|E::from_u64((i+1) as u64)).collect();
-    let p=point(9);
-    let weights=direct_eq_weights(&p);
-    let (table,coefficients)=table_compact_with_round0::<D>(
-        &h,records,live,&p,SignSource::Direct(&sigma),&magnitude,&scales);
+fn fap07g_mixed_ring_matches_direct() {
+    const D: usize = 512;
+    let records = 256;
+    let live = 130;
+    let owners: Vec<usize> = (0..records)
+        .map(|i| if i % 2 == 0 { (i / 2) % 32 } else { 32 + i })
+        .collect();
+    let h: Vec<i16> = owners
+        .iter()
+        .flat_map(|&g| (0..D).map(move |j| ((g * 71 + j * 7919) % 12289) as i16 - 6144))
+        .collect();
+    let sigma: Vec<i8> = (0..records * D)
+        .map(|i| if i % 3 == 0 { -1 } else { 1 })
+        .collect();
+    let magnitude: Vec<i16> = (0..records * D)
+        .map(|i| ((i * 37 + 19) % 2048) as i16)
+        .collect();
+    let scales: Vec<E> = (0..records).map(|i| E::from_u64((i + 1) as u64)).collect();
+    let p = point(9);
+    let weights = direct_eq_weights(&p);
+    let (table, coefficients) = table_compact_with_round0::<D>(
+        &h,
+        records,
+        live,
+        &p,
+        SignSource::Direct(&sigma),
+        &magnitude,
+        &scales,
+    );
     assert!(table.is_grouped());
-    assert_eq!(table.values.len(),97*D);
-    let mut expected=[E::zero();3];
-    for i in 0..records{
-        let start=i*D;
-        if i>=live{
-            assert!((start..start+D).all(|j|table.at(j).is_zero()));
-            continue
+    assert_eq!(table.values.len(), 97 * D);
+    let mut expected = [E::zero(); 3];
+    for (i, &scale) in scales.iter().enumerate() {
+        let start = i * D;
+        if i >= live {
+            assert!((start..start + D).all(|j| table.at(j).is_zero()));
+            continue;
         }
-        let direct=direct_kernel_row(&h[start..start+D],&weights);
-        for (j,&v) in direct.iter().enumerate(){assert_eq!(table.at(start+j),v);}
-        for j in (start..start+D).step_by(2){
-            let w0=table.at(j);let dw=table.at(j+1)-w0;
-            let s0=i64::from(sigma[j]);let ds=i64::from(sigma[j+1])-s0;
-            let m0=i64::from(magnitude[j]);let dm=i64::from(magnitude[j+1])-m0;
-            expected[0]+=scales[i]*w0*E::from_i64(s0*m0);
-            expected[1]+=scales[i]*(dw*E::from_i64(ds*m0+s0*dm)+w0*E::from_i64(ds*dm));
-            expected[2]+=scales[i]*dw*E::from_i64(ds*dm);
+        let direct = direct_kernel_row(&h[start..start + D], &weights);
+        for (j, &v) in direct.iter().enumerate() {
+            assert_eq!(table.at(start + j), v);
+        }
+        for j in (start..start + D).step_by(2) {
+            let w0 = table.at(j);
+            let dw = table.at(j + 1) - w0;
+            let s0 = i64::from(sigma[j]);
+            let ds = i64::from(sigma[j + 1]) - s0;
+            let m0 = i64::from(magnitude[j]);
+            let dm = i64::from(magnitude[j + 1]) - m0;
+            expected[0] += scale * w0 * E::from_i64(s0 * m0);
+            expected[1] +=
+                scale * (dw * E::from_i64(ds * m0 + s0 * dm) + w0 * E::from_i64(ds * dm));
+            expected[2] += scale * dw * E::from_i64(ds * dm);
         }
     }
-    assert_eq!(coefficients,expected);
+    assert_eq!(coefficients, expected);
 }

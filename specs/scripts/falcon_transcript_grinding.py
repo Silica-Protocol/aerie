@@ -2,7 +2,7 @@
 """Check indexed-coordinate field grinding and nonce sizes against the catalog.
 
 The selected schedule geometry comes from the checked-in native Akita catalog
-audit (SHA-256 2bb3b0c78a3d69daab47ed5fd2d8e34d4aff831ff280b44928e79f480a1ed8de).
+audit (SHA-256 3267290fd4023c26af163c2e402c1cc7f4c12f8c355ad6f28025597e221ab925).
 PCS field-event enumeration and tree debits are compared with the Aerie
 paper's whole-protocol tree evidence, computed independently from a frozen
 catalog input (SHA-256
@@ -54,7 +54,7 @@ D256_RAW_SUPPORT = comb(256, 23) * 2**23
 D128_ACCEPTED_SUPPORT = 502822610611069237129947393810277364817
 D128_NORM_THRESHOLD = 13
 D128_COLLISION_FACTOR = 64
-NATIVE_CATALOG_AUDIT_SHA256 = "2bb3b0c78a3d69daab47ed5fd2d8e34d4aff831ff280b44928e79f480a1ed8de"
+NATIVE_CATALOG_AUDIT_SHA256 = "3267290fd4023c26af163c2e402c1cc7f4c12f8c355ad6f28025597e221ab925"
 THETA = Fraction(1, 2**135)
 assert D64_SUPPORT == 361715808335458406596740595030299770880
 assert D128_RAW_SUPPORT == 1046949673839956231392050469602223718400

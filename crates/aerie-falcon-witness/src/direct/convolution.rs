@@ -47,7 +47,7 @@ trait ExactConvolution: FalconParams {
         a: &[i16],
         b: &[i16],
         product_mod_q: &[i16],
-    ) -> Vec<i64>;
+    ) -> Result<Vec<i64>, usize>;
 }
 
 /// Exact convolution selected by the sealed parameter set's constant degree.
@@ -83,6 +83,17 @@ pub fn convolution_negacyclic_i16_from_mod_q<P: FalconParams>(
     b: &[i16],
     product_mod_q: &[i16],
 ) -> Vec<i64> {
+    try_convolution_negacyclic_i16_from_mod_q::<P>(a, b, product_mod_q)
+        .unwrap_or_else(|_| convolution_negacyclic_i16::<P>(a, b))
+}
+
+/// Check the reconstruction bound for caller-supplied residues. The caller
+/// must still validate the full integer relation independently.
+pub(super) fn try_convolution_negacyclic_i16_from_mod_q<P: FalconParams>(
+    a: &[i16],
+    b: &[i16],
+    product_mod_q: &[i16],
+) -> Result<Vec<i64>, usize> {
     match P::DEGREE {
         Falcon512::DEGREE => {
             <Falcon512 as ExactConvolution>::convolution_negacyclic_i16_from_mod_q(
@@ -102,17 +113,21 @@ pub fn convolution_negacyclic_i16_from_mod_q<P: FalconParams>(
     }
 }
 
-fn reconstruct(wide_residue: i32, tail_residue: i16, bound: i64) -> i64 {
+fn reconstruct_centered(wide_residue: i32, tail_residue: i16) -> i64 {
     let residue0 = i64::from(wide_residue);
     let residue1 = i64::from(tail_residue);
     let digit1 =
         ((residue1 - residue0).rem_euclid(CRT_P1) * CRT_P0_INVERSE_MOD_P1).rem_euclid(CRT_P1);
     let reconstructed = residue0 + CRT_P0 * digit1;
-    let centered = if reconstructed > CRT_HALF_MODULUS {
+    if reconstructed > CRT_HALF_MODULUS {
         reconstructed - CRT_MODULUS
     } else {
         reconstructed
-    };
+    }
+}
+
+fn reconstruct(wide_residue: i32, tail_residue: i16, bound: i64) -> i64 {
+    let centered = reconstruct_centered(wide_residue, tail_residue);
     debug_assert!(centered.unsigned_abs() <= bound as u64);
     let _ = bound;
     centered
@@ -232,21 +247,29 @@ macro_rules! exact_convolution_impl {
                 inverse_ntt(&mut lhs, prime, twiddles, params.tail.kernel_plan());
                 let tail = lhs.map(|coefficient| prime.to_canonical(coefficient));
                 dense_negacyclic_from_tail::<$degree>(a, b, &tail, params)
+                    .expect("exact convolution exceeds its universal i16 bound")
             }
 
             fn convolution_negacyclic_i16_from_mod_q(
                 a: &[i16],
                 b: &[i16],
                 product_mod_q: &[i16],
-            ) -> Vec<i64> {
+            ) -> Result<Vec<i64>, usize> {
                 assert_eq!(a.len(), $degree);
                 assert_eq!(b.len(), $degree);
                 assert_eq!(product_mod_q.len(), $degree);
                 if let Some(output) = sparse_negacyclic_i16(a, b, $degree) {
-                    debug_assert!(output.iter().zip(product_mod_q).all(|(&value, &residue)| {
-                        value.rem_euclid(CRT_P1) == i64::from(residue).rem_euclid(CRT_P1)
-                    }));
-                    return output;
+                    if let Some(index) =
+                        output
+                            .iter()
+                            .zip(product_mod_q)
+                            .position(|(&value, &residue)| {
+                                value.rem_euclid(CRT_P1) != i64::from(residue).rem_euclid(CRT_P1)
+                            })
+                    {
+                        return Err(index);
+                    }
+                    return Ok(output);
                 }
                 let params = $negacyclic_cell.get_or_init(new_params::<$degree>);
                 dense_negacyclic_from_tail::<$degree>(a, b, product_mod_q, params)
@@ -302,7 +325,7 @@ fn dense_negacyclic_from_tail<const D: usize>(
     b: &[i16],
     tail_residues: &[i16],
     params: &I16TailParams<1, D>,
-) -> Vec<i64> {
+) -> Result<Vec<i64>, usize> {
     let prime = params.wide.primes[0];
     let twiddles = &params.wide.twiddles[0];
     let mut lhs = [MontCoeff::default(); D];
@@ -318,7 +341,15 @@ fn dense_negacyclic_from_tail<const D: usize>(
     let bound = universal_i16_convolution_abs_bound(D);
     lhs.iter()
         .zip(tail_residues)
-        .map(|(&wide, &tail)| reconstruct(prime.to_canonical(wide), tail, bound))
+        .enumerate()
+        .map(|(index, (&wide, &tail))| {
+            let centered = reconstruct_centered(prime.to_canonical(wide), tail);
+            if centered.unsigned_abs() <= bound as u64 {
+                Ok(centered)
+            } else {
+                Err(index)
+            }
+        })
         .collect()
 }
 
