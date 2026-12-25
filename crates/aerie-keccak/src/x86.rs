@@ -239,6 +239,7 @@ macro_rules! unroll24 {
 
 // SAFETY: the caller must enable the ISA required by L (AVX2 or AVX-512F).
 #[allow(non_upper_case_globals, unused_assignments)]
+#[inline(always)]
 unsafe fn keccak_f<L: VectorLane>(state: &mut [L; 25]) {
     for &round_constant in &RC {
         // SAFETY: the caller guarantees the ISA required by L.
